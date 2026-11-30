@@ -161,16 +161,16 @@ public class SyncService {
             case "count.submit", "count.recount" -> counts.submit(uuid(action.payload(), "countId"),
                     validated(action.payload().get("input"), org.ash.inventory.operations.internal.contract.dto.CountDtos.CountSubmissionInput.class), "count.recount".equals(action.type()));
             case "transfer.receive" -> {
-                var value = validated(action.payload().get("input"), org.ash.inventory.operations.internal.contract.dto.TransferDtos.ReceiveInput.class);
-                yield transfers.receive(uuid(action.payload(), "transferId"), new org.ash.inventory.operations.internal.contract.dto.TransferDtos.ReceiveInput(action.idempotencyKey(), value.lines(), value.notes()));
+                var value = validated(withKey(action.payload().get("input"), "idempotencyKey", action.idempotencyKey()), org.ash.inventory.operations.internal.contract.dto.TransferDtos.ReceiveInput.class);
+                yield transfers.receive(uuid(action.payload(), "transferId"), value);
             }
             case "return.accept" -> {
                 var value = returns.acknowledge(uuid(action.payload(), "returnId"), validated(action.payload().get("input"), ApiModels.ReturnDecisionInput.class));
                 yield mapper.returnSubmission(value, returns.reportedDamage(java.util.List.of(value)).get(value.id));
             }
             case "member.return" -> {
-                var value = validated(action.payload(), MemberService.ReturnInput.class);
-                yield Map.of("id", members.submitReturn(new MemberService.ReturnInput(value.custodyKey(), value.quantity(), value.assetId(), value.notes(), action.idempotencyKey())));
+                var value = validated(withKey(action.payload(), "commandId", action.idempotencyKey()), MemberService.ReturnInput.class);
+                yield Map.of("id", members.submitReturn(value));
             }
             case "order.create" -> {
                 actors.current();
@@ -279,6 +279,14 @@ public class SyncService {
             result.put("requestedItems", stock); result.put("assets", assets);
         }
         return result;
+    }
+
+    /** The action's command ID replaces any key inside the input before it is validated. */
+    private static Object withKey(Object payload, String field, UUID key) {
+        if (!(payload instanceof Map<?, ?> fields)) return payload;
+        var copy = new java.util.LinkedHashMap<Object, Object>(fields);
+        copy.put(field, key.toString());
+        return copy;
     }
 
     private <T> T validated(Object payload, Class<T> type) {

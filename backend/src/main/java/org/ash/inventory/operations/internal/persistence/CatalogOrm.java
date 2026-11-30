@@ -219,7 +219,7 @@ public class CatalogOrm extends EntityOrm {
             return entityManager.createQuery("from EventOccurrence e order by e.startDate desc", EventOccurrence.class).getResultList();
         }
         return entityManager.createQuery("from EventOccurrence e where e.eventType = :eventType order by e.startDate desc", EventOccurrence.class)
-                .setParameter("eventType", eventType)
+                .setParameter("eventType", eventType.trim().toUpperCase(java.util.Locale.ROOT))
                 .getResultList();
     }
 
@@ -228,7 +228,7 @@ public class CatalogOrm extends EntityOrm {
         String statusFilter = status == null || status.isBlank() ? "" : " and lower(e.status) = :status";
         var query = entityManager.createQuery("from EventOccurrence e where 1 = 1" + typeFilter + statusFilter
                 + " order by e.startDate" + (ascending ? "" : " desc") + ", e.id", EventOccurrence.class);
-        if (!typeFilter.isEmpty()) query.setParameter("eventType", eventType.trim());
+        if (!typeFilter.isEmpty()) query.setParameter("eventType", eventType.trim().toUpperCase(java.util.Locale.ROOT));
         if (!statusFilter.isEmpty()) query.setParameter("status", status.trim().toLowerCase(Locale.ROOT));
         return query.setFirstResult(offset).setMaxResults(limit).getResultList();
     }
@@ -243,8 +243,9 @@ public class CatalogOrm extends EntityOrm {
         if (eventType == null || eventType.isBlank()) {
             return entityManager.createQuery("from Faction f where f.active = true order by f.eventType, f.name", Faction.class).getResultList();
         }
+        // Event types are stored upper case (CatalogService normalizes them on write).
         return entityManager.createQuery("from Faction f where f.active = true and f.eventType = :eventType order by f.name", Faction.class)
-                .setParameter("eventType", eventType)
+                .setParameter("eventType", eventType.trim().toUpperCase(java.util.Locale.ROOT))
                 .getResultList();
     }
 
@@ -261,6 +262,13 @@ public class CatalogOrm extends EntityOrm {
                 "select distinct f.eventType from Faction f where f.active = true", String.class).getResultList());
         result.addAll(entityManager.createQuery("select distinct e.eventType from EventOccurrence e", String.class).getResultList());
         return result;
+    }
+
+    public Faction factionBySlug(String eventType, String slug) {
+        return entityManager.createQuery("from Faction f where f.eventType = :eventType and f.slug = :slug", Faction.class)
+                .setParameter("eventType", eventType)
+                .setParameter("slug", slug)
+                .getResultStream().findFirst().orElse(null);
     }
 
     public Faction findFaction(String eventType, String lowerCaseName) {

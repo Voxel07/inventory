@@ -177,8 +177,10 @@ class MemberPrivacyScopeTest {
         sql("update scope_movements t set id = gen_random_uuid(), idempotency_key = null, client_command_id = null,"
                 + " order_id = case when abs(hashtext(t.id::text)) % 3 = 0 then " + pick.formatted("orders", "t.id::text", "orders") + " else t.order_id end,"
                 + " damage_report_id = case when abs(hashtext(t.id::text)) % 3 = 1 then " + pick.formatted("damage_reports", "t.id::text", "damage_reports") + " else t.damage_report_id end,"
-                + " source_location_id = case when abs(hashtext(t.id::text)) % 2 = 0 then " + pick.formatted("storage_locations", "t.id::text || 's'", "storage_locations") + " else t.source_location_id end", Map.of());
-        sql("insert into stock_transactions select * from scope_movements", Map.of());
+                + " source_location_id = case when abs(hashtext(t.id::text)) % 2 = 0 then " + pick.formatted("storage_locations", "t.id::text || 's'", "storage_locations") + " else t.source_location_id end,"
+                // The ledger sequence is an always-generated identity: copies take fresh values.
+                + " sequence = nextval(pg_get_serial_sequence('stock_transactions', 'sequence'))", Map.of());
+        sql("insert into stock_transactions overriding system value select * from scope_movements", Map.of());
         // Explicit cases on top of the spread, so both directions exist even on an otherwise empty database.
         var orders = new java.util.ArrayList<>(scenario.orders()); orders.add(scenario.reservedOrder());
         sql("update orders set pickup_location_id = null where id in (:orders)", Map.of("orders", orders));
@@ -201,12 +203,13 @@ class MemberPrivacyScopeTest {
         String base = "select * from stock_transactions where item_id = :open and order_id is null and damage_report_id is null and reverses_id is null order by occurred_at limit 1";
         for (String change : List.of("damage_report_id = :secretDamage", "order_id = :secretOrder", "source_location_id = :reservedStore", "destination_location_id = :reservedStore")) {
             sql("create temp table scope_one on commit drop as " + base, Map.of("open", scenario.open()));
-            var update = em.createNativeQuery("update scope_one set id = gen_random_uuid(), idempotency_key = null, client_command_id = null, " + change);
+            var update = em.createNativeQuery("update scope_one set id = gen_random_uuid(), idempotency_key = null, client_command_id = null,"
+                    + " sequence = nextval(pg_get_serial_sequence('stock_transactions', 'sequence')), " + change);
             if (change.contains(":secretDamage")) update.setParameter("secretDamage", secretDamage);
             if (change.contains(":secretOrder")) update.setParameter("secretOrder", scenario.secretOrder());
             if (change.contains(":reservedStore")) update.setParameter("reservedStore", scenario.reservedStore());
             update.executeUpdate();
-            sql("insert into stock_transactions select * from scope_one", Map.of());
+            sql("insert into stock_transactions overriding system value select * from scope_one", Map.of());
             sql("drop table scope_one", Map.of());
         }
     }

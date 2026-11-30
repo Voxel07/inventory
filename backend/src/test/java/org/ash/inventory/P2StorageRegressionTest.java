@@ -248,13 +248,14 @@ class P2StorageRegressionTest {
     }
     @Test
     void factionCacheReadsCommittedRevisionAndSharesOneSnapshotAcrossFilters() throws Exception {
-        String type = UUID.randomUUID().toString();
+        // Stored upper case, as CatalogService normalizes event types on write; lookups normalize the same way.
+        String type = UUID.randomUUID().toString().toUpperCase(java.util.Locale.ROOT);
         QuarkusTransaction.requiringNew().run(() -> {
             var f = new Faction(); f.name = "First"; f.slug = "first"; f.eventType = type; em.persist(f);
         });
         assertEquals(1, json.readTree(factionCache.factions(type)).size());
         stats().clear();
-        assertEquals(1, json.readTree(factionCache.factions(" " + type + " ")).size());
+        assertEquals(1, json.readTree(factionCache.factions(" " + type.toLowerCase(java.util.Locale.ROOT) + " ")).size());
         assertEquals("[]", factionCache.factions("unknown"));
         assertEquals(2, stats().getPrepareStatementCount(), "One revision read per request; filters share the cached snapshot");
         QuarkusTransaction.requiringNew().run(() -> {

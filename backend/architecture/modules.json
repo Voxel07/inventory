@@ -100,6 +100,8 @@
         "return_submissions",
         "revoked_sessions",
         "runtime_entries",
+        "rust_command_results",
+        "rust_dataset",
         "source_revisions",
         "stock_history_pending",
         "stock_reservations",

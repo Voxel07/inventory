@@ -771,6 +771,8 @@ public class CatalogService {
         faction.eventType = input.eventType().toUpperCase(Locale.ROOT);
         faction.name = input.name().trim();
         faction.slug = input.slug() == null || input.slug().isBlank() ? slug(input.name()) : slug(input.slug());
+        if (orm.factionBySlug(faction.eventType, faction.slug) != null)
+            throw ApiException.conflict("This faction slug is already used for the event type");
         faction.active = input.active() == null || input.active();
         orm.persist(faction);
         catalogChanged("factions", faction.id, "created");

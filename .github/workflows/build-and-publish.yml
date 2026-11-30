@@ -25,6 +25,10 @@ jobs:
             context: ./backend
             dockerfile: ./backend/Dockerfile.native
             build_args: ""
+          - component: backend-rust
+            context: ./backend
+            dockerfile: ./backend/rust/Dockerfile
+            build_args: ""
 
     steps:
       - name: Checkout

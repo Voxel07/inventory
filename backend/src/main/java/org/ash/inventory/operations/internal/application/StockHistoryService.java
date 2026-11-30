@@ -11,7 +11,6 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.event.Observes;
 import jakarta.inject.Inject;
 import jakarta.persistence.EntityManager;
-import jakarta.transaction.Synchronization;
 import jakarta.transaction.TransactionSynchronizationRegistry;
 import jakarta.transaction.Transactional;
 import java.util.List;
@@ -33,10 +32,10 @@ public class StockHistoryService {
     void commandRecorded(@Observes DomainEventService.Recorded event) {
         if (transactions.getResource(REGISTERED) != null) return;
         transactions.putResource(REGISTERED, Boolean.TRUE);
-        transactions.registerInterposedSynchronization(new Synchronization() {
-            public void beforeCompletion() { captureCommand(); }
-            public void afterCompletion(int status) {}
-        });
+        // Runs in Hibernate's own before-completion, after its flush and before it releases the connection.
+        // A JTA synchronization ran after that release and left a reacquired connection open over the commit.
+        em.unwrap(org.hibernate.engine.spi.SharedSessionContractImplementor.class).getTransactionCompletionCallbacks()
+                .registerCallback((org.hibernate.engine.spi.TransactionCompletionCallbacks.BeforeCompletionCallback) session -> captureCommand());
     }
 
     private void captureCommand() {

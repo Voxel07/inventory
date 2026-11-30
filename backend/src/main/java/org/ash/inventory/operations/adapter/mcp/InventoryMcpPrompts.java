@@ -15,7 +15,8 @@ public class InventoryMcpPrompts {
     public PromptMessage eventReadinessAudit(
             @PromptArg(name = "eventName", description = "Name of the target event", required = true) String eventName,
             @PromptArg(name = "focusArea", description = "Specific gear category to prioritize (e.g., Comms, Generators, Safety, Weapons)", required = false) String focusArea) {
-        service.authenticate();
+        try { service.authenticate(); }
+        catch (org.ash.inventory.platform.api.ApiException refused) { throw McpInventoryService.rpcError(refused); }
         String prompt = "Please audit the equipment readiness for event '" + eventName + "'."
                 + (focusArea != null && !focusArea.isBlank() ? " Focus especially on: " + focusArea + "." : "")
                 + "\nSteps:"
@@ -30,7 +31,8 @@ public class InventoryMcpPrompts {
     @Transactional
     public PromptMessage procurementRestockPlan(
             @PromptArg(name = "supplierPreference", description = "Preferred supplier or note", required = false) String supplierPreference) {
-        service.authenticate();
+        try { service.authenticate(); }
+        catch (org.ash.inventory.platform.api.ApiException refused) { throw McpInventoryService.rpcError(refused); }
         String prompt = "Review current inventory items below minStock threshold."
                 + (supplierPreference != null && !supplierPreference.isBlank() ? " Preferred supplier: " + supplierPreference + "." : "")
                 + "\nSteps:"

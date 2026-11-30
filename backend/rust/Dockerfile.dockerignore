@@ -1,0 +1,7 @@
+# Used by BuildKit for backend/rust/Dockerfile (build context: backend/).
+*
+!rust/Cargo.toml
+!rust/Cargo.lock
+!rust/dev-seed.sql
+!rust/src/
+!src/main/resources/db/migration/V1.0.0__init.sql

@@ -1,3 +1,6 @@
 target/
 data/
 .git/
+# The Rust image uses rust/Dockerfile.dockerignore.
+rust/
+architecture/

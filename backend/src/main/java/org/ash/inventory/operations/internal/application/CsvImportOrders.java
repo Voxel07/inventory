@@ -145,15 +145,30 @@ public class CsvImportOrders {
             // Order preview rows describe the desired total; standalone return rows are individual movements.
             if (cumulative) quantity -= order.path("returnedQuantities").path(entry.getKey()).asInt();
             if (quantity <= 0) continue;
-            lines.putObject(entry.getKey()).put("returned", quantity).put("damaged", 0).put("missing", 0).put("writtenOff", 0);
-            int selected = 0;
-            for (var assetId : order.path("assetAssignments").path(entry.getKey())) {
-                if (selected >= quantity) break;
-                var asset = queries.itemAssets(UUID.fromString(entry.getKey())).stream().filter(candidate -> candidate.id().toString().equals(assetId.asText())).findFirst().orElse(null);
-                if (asset != null && Set.of("in_field", "in_custody", "lost").contains(asset.availabilityStatus())) {
-                    returnedAssets.putObject(assetId.asText()).put("outcome", "returned_good"); selected++;
+            int missing = order.path("missingQuantities").path(entry.getKey()).asInt();
+            var assigned = order.path("assetAssignments").path(entry.getKey());
+            if (assigned.isArray()) {
+                var states = queries.itemAssets(UUID.fromString(entry.getKey()));
+                int selected = 0;
+                for (var assignment : assigned) {
+                    if (selected >= quantity) break;
+                    var assetId = order.path("kind").asText().equals("faction") ? assignment.path("id").asText() : assignment.asText();
+                    var asset = states.stream().filter(candidate -> candidate.id().toString().equals(assetId)).findFirst().orElse(null);
+                    if (asset != null && Set.of("in_field", "in_custody", "lost").contains(asset.availabilityStatus())) {
+                        returnedAssets.putObject(assetId).put("outcome", "returned_good");
+                        if (asset.availabilityStatus().equals("lost")) missing--;
+                        selected++;
+                    }
                 }
+            } else {
+                long outstanding = order.path("handedOverQuantities").path(entry.getKey()).asLong()
+                        - order.path("returnedQuantities").path(entry.getKey()).asLong()
+                        - order.path("consumedQuantities").path(entry.getKey()).asLong()
+                        - order.path("damagedQuantities").path(entry.getKey()).asLong()
+                        - order.path("writtenOffQuantities").path(entry.getKey()).asLong();
+                missing = (int) Math.min(missing, Math.max(0, outstanding - quantity));
             }
+            lines.putObject(entry.getKey()).put("returned", quantity).put("damaged", 0).put("missing", missing).put("writtenOff", 0);
         }
         return lines.isEmpty() ? catalog.find(InventoryOrder.class, id) : orders.returnItems(id, csv.input(input, ApiModels.ReturnInput.class));
     }

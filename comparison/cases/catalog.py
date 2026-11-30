@@ -1,0 +1,108 @@
+"""Item catalog. Rust implements the Quarkus item contract, so requests are identical."""
+
+from .common import CATEGORY, LIST, J, R, case, contract, java_item, rust_only, same
+
+
+def _create(var, label, quantity, **extra):
+    return contract(f"catalog.create_{var}", f"Create {label}",
+                    J("POST", "/api/items", lambda c: java_item(c, label, amount=quantity, **extra),
+                      capture={var: "id", f"{var}_sku": "sku"}))
+
+
+CASES = [
+    case("catalog.categories", "List item categories (seed data differs, status only)",
+         J("GET", "/api/item-categories"), same(J("GET", "/api/item-categories"))),
+    _create("item_bulk", "Field radio", 20),
+    _create("item_cons", "Cable ties", 50, inventoryRole="consumable"),
+    contract("catalog.create_item_ser", "Create serialized equipment with three assets",
+             J("POST", "/api/items", lambda c: java_item(c, "Generator", trackingMode="serialized", amount=3,
+                                                         assetCodePrefix=c.sku("GEN"), assetStartNumber=1,
+                                                         tracksRuntime=True), capture={"item_ser": "id"})),
+    _create("item_lot", "Water canisters", None, trackingMode="lot_tracked", inventoryRole="consumable"),
+    contract("catalog.create_lot_opening", "Opening stock of a lot-tracked item forms the first lot",
+             J("POST", "/api/items", lambda c: java_item(c, "Rations", trackingMode="lot_tracked",
+                                                         inventoryRole="consumable", amount=6,
+                                                         bestBeforeDate=c.day(120)), capture={"item_lot_open": "id"})),
+    contract("catalog.lot_opening_lots", "The first lot and its stock",
+             J("GET", "/api/inventory-lots", query={"itemId": "{item_lot_open}", "page": 0, "size": 20})),
+    contract("catalog.create_item_pct", "Create a percentage consumable (3 x 10 L)",
+             J("POST", "/api/items", lambda c: java_item(c, "Fuel", inventoryRole="consumable", quantityDecimals=2,
+                                                         unit="L", unitCapacity=10, amount=300),
+               capture={"item_pct": "id"})),
+    contract("catalog.create_item_ext", "Create external equipment for lending",
+             J("POST", "/api/items", lambda c: java_item(c, "Rented light tower", amount=2, storageLocation=c["place2"]),
+               capture={"item_ext": "id"})),
+    contract("catalog.create_full", "Create an item with every metadata field",
+             J("POST", "/api/items", lambda c: java_item(
+                 c, "Vehicle", description="Crew van", subcategory="Vans", supplier="Dealer",
+                 purchaseUrl="https://vendor.example.com/van", eventTypes=[c.tag.upper()], value=12500.5,
+                 positionDetails="Bay 3", hint="Keys in office", returnLocation=c["place"],
+                 fuelConsumptionLitersPer100Km=9.5, batteryReplacementDue=c.day(200), bestBeforeDate=None,
+                 amount=1, minStock=0), capture={"item_full": "id"})),
+    contract("catalog.create_denied_read_only", "Read-only accounts cannot add items",
+             J("POST", "/api/items", lambda c: java_item(c, "Denied", amount=1), actor="read_only", expect=403)),
+    contract("catalog.create_invalid", "Missing name is rejected",
+             J("POST", "/api/items", lambda c: {"sku": c.sku("BAD"), "category": CATEGORY}, expect=400)),
+    contract("catalog.create_duplicate_sku", "Duplicate SKU is rejected",
+             J("POST", "/api/items", lambda c: java_item(c, "Field radio", amount=1), expect=(400, 409))),
+    contract("catalog.get", "Read an item", J("GET", "/api/items/{item_bulk}")),
+    contract("catalog.get_serialized", "Read the serialized item", J("GET", "/api/items/{item_ser}")),
+    contract("catalog.get_full", "Read the item with every field", J("GET", "/api/items/{item_full}")),
+    contract("catalog.get_unknown", "Unknown item is 404",
+             J("GET", "/api/items/{=00000000-0000-4000-8000-00000000dead}", expect=404)),
+    contract("catalog.list", "Search the catalog for the run tag",
+             J("GET", "/api/items", query={"search": "{tag}", **LIST})),
+    contract("catalog.list_category", "Filter by category",
+             J("GET", "/api/items", query={"search": "{tag}", "category": CATEGORY, **LIST})),
+    contract("catalog.list_event_type", "Filter by event type",
+             J("GET", "/api/items", query=lambda c: {"search": c.tag, "eventType": c.tag.upper(), **LIST})),
+    contract("catalog.list_location", "Filter by storage location subtree",
+             J("GET", "/api/items", query={"search": "{tag}", "locationId": "{site}", **LIST})),
+    contract("catalog.list_sorted", "Sort by name descending",
+             J("GET", "/api/items", query={"search": "{tag}", "sort": "name,desc", **LIST})),
+    contract("catalog.list_page", "Pagination with size 1",
+             J("GET", "/api/items", query={"search": "{tag}", "page": 1, "size": 1})),
+    contract("catalog.list_size_too_large", "Oversized page is rejected or capped",
+             J("GET", "/api/items", query={"search": "{tag}", "size": 1000}, expect=(200, 400))),
+    contract("catalog.by_sku", "Resolve an item by SKU", J("GET", "/api/items/by-sku/{item_bulk_sku}")),
+    contract("catalog.by_sku_unknown", "Unknown SKU is 404",
+             J("GET", "/api/items/by-sku/{=NO-SUCH-SKU}", expect=404)),
+    contract("catalog.item_names", "Item names at a location",
+             J("GET", "/api/item-names", query={"storageLocation": "{section}"})),
+    contract("catalog.inventory_summary", "Inventory summary tiles (shape only; totals include seed data)",
+             J("GET", "/api/inventory-summary"),
+             ignore=("items", "totalUnits", "lowStockItems", "transactionsLast7Days", "openDamageReports")),
+    contract("catalog.stock_history", "Total/available stock history",
+             J("GET", "/api/items/{item_bulk}/stock-history", query=LIST)),
+    contract("catalog.update", "Edit item metadata",
+             J("PATCH", "/api/items/{item_bulk}", lambda c: java_item(c, "Field radio", description="Edited"))),
+    contract("catalog.update_amount_rejected", "Stock cannot change through metadata edits",
+             J("PATCH", "/api/items/{item_bulk}", lambda c: java_item(c, "Field radio", amount=99), expect=400)),
+    contract("catalog.update_tracking_rejected", "Tracking mode is immutable once stock exists",
+             J("PATCH", "/api/items/{item_bulk}", lambda c: java_item(c, "Field radio", trackingMode="serialized"),
+               expect=(400, 409))),
+    contract("catalog.batch", "Create and update items in one batch",
+             J("POST", "/api/items/batch", lambda c: {"items": [
+                 {"item": java_item(c, "Batch A", amount=2)},
+                 {"id": c["item_cons"], "item": java_item(c, "Cable ties", inventoryRole="consumable",
+                                                         description="Batch edit")}]})),
+    contract("catalog.batch_rollback", "A failing batch entry rolls back the whole batch",
+             J("POST", "/api/items/batch", lambda c: {"items": [
+                 {"item": java_item(c, "Batch B", amount=2)}, {"item": {"sku": c.sku("BAD2")}}]}, expect=400)),
+    contract("catalog.batch_rolled_back", "The rolled-back entry does not exist",
+             J("GET", "/api/items", query=lambda c: {"search": c.sku("Batch B"), **LIST})),
+]
+
+RUST_ONLY = [
+    rust_only("catalog.detail", "Item detail with adjustments and positions", R("GET", "/api/items/{item_bulk}/detail")),
+]
+
+CLEANUP = [
+    contract("catalog.retire_stockful", "Stock must be settled before retirement",
+             J("DELETE", "/api/items/{item_cons}", expect=409)),
+    _create("item_retirable", "Retirement candidate", 0),
+    contract("catalog.retire", "Retire an item after stock is settled",
+             J("DELETE", "/api/items/{item_retirable}", expect=(200, 204))),
+    contract("catalog.get_retired", "Retired item is no longer readable",
+             J("GET", "/api/items/{item_retirable}", expect=404)),
+]

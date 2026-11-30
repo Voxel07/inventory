@@ -75,10 +75,16 @@ public class McpInventoryService {
         return privacy.filter(queries.projectAnyOrder(orders.returnItems(id, valid(input))), false).value();
     }
 
+    /** Resources and prompts report a refused call as a JSON-RPC error naming the HTTP status, as tools do. */
+    public static io.quarkiverse.mcp.server.McpException rpcError(ApiException exception) {
+        return new io.quarkiverse.mcp.server.McpException(exception.status + ": " + exception.getMessage(),
+                io.quarkiverse.mcp.server.JsonRpcErrorCodes.INTERNAL_ERROR);
+    }
+
     /** MCP serves organization data only; tenant accounts manage their private items in the app. */
     public void authenticate() {
-        var actor = actors.current();
-        rateLimit.acquire(rateLimit.caller(actor.id.toString()));
+        actors.current();
+        rateLimit.acquire();
         actors.requireReader();
     }
 

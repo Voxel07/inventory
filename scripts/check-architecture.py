@@ -10,6 +10,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 JAVA = ROOT / "backend/src/main/java"
+RUST = ROOT / "backend/rust/src"
 BASE = "org.ash.inventory."
 POLICY = json.loads((ROOT / "backend/architecture/modules.json").read_text(encoding="utf-8"))["modules"]
 LITERALS = re.compile(r'"""[\s\S]*?"""|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|/\*[\s\S]*?\*/|//[^\n]*')
@@ -57,6 +58,78 @@ def cycles(graph):
     for node in sorted(graph):
         visit(node)
     return found
+
+
+def check_rust(owners, errors):
+    sources = [path for path in sorted(RUST.rglob("*.rs")) if path.parent != RUST]
+    if not (RUST / "main.rs").is_file() or not sources:
+        errors.append("Rust backend is missing its entry point or module sources")
+    for path in sources:
+        module = path.relative_to(RUST).parts[0]
+        if module not in POLICY:
+            errors.append(f"{path.relative_to(ROOT)}: undeclared Rust module {module}")
+            continue
+        source = path.read_text(encoding="utf-8")
+        code = LITERALS.sub(" ", source)
+        if re.search(r"\bcrate\s*::\s*\{", code):
+            errors.append(f"{path.relative_to(ROOT)}: use explicit crate paths for module dependencies")
+        for target, member in re.findall(r"\bcrate\s*::\s*(\w+)(?:\s*::\s*(\w+))?", code):
+            if target in POLICY and target != module and (
+                target not in POLICY[module]["requires"] or member != "api"
+            ):
+                errors.append(f"{path.relative_to(ROOT)}: forbidden dependency on Rust module {target}")
+        for table in re.findall(r"\b(?:from|join|update|into)\s+(?:public\.)?([a-zA-Z_]\w*)", source, re.I):
+            owner = owners.get(table.lower())
+            if owner is not None and owner != module:
+                errors.append(f"{path.relative_to(ROOT)}: queries {table} owned by {owner}")
+    check_operations(errors)
+    return len(sources)
+
+
+OPERATIONS = RUST / "operations"
+# Stock balances and movements are booked only by the ledger.
+LEDGER = OPERATIONS / "stock" / "ledger.rs"
+LEDGER_WRITE = re.compile(r"\b(?:insert\s+into|update|delete\s+from)\s+(stock_transactions|inventory_positions)\b", re.I)
+# Protocol adapters and the shared kernel may use axum; domain services may not.
+ADAPTER_FILES = {OPERATIONS / "mod.rs", OPERATIONS / "mcp.rs", OPERATIONS / "feeds.rs"}
+JSON_BUDGET = ROOT / "backend/architecture/rust-json-projections.json"
+# Running SQL (adapters may name the pool type they receive as state).
+SQL_USE = re.compile(r"\bsqlx\s*::\s*(?:query\w*|raw_sql|AssertSqlSafe|Transaction|Postgres|PgConnection)\b"
+                     r"|\buse\s+sqlx\s*::\s*\{[^}]*\b(?:query\w*|Transaction|Postgres|PgConnection|AssertSqlSafe)\b"
+                     r"|\.(?:begin|acquire)\(\)|\.fetch_(?:one|all|optional)\s*\(")
+
+
+def is_http_adapter(path):
+    relative = path.relative_to(OPERATIONS).parts
+    return "http" in relative[:-1] or relative[-1] == "http.rs"
+
+
+def check_operations(errors):
+    """Layering inside the Rust operations module (see docs/RUST_ARCHITECTURE.md)."""
+    budget = json.loads(JSON_BUDGET.read_text(encoding="utf-8"))
+    for path in sorted(OPERATIONS.rglob("*.rs")):
+        relative = path.relative_to(ROOT)
+        source = path.read_text(encoding="utf-8")
+        code = LITERALS.sub(" ", source)
+        if path != LEDGER:
+            for table in LEDGER_WRITE.findall(source):
+                errors.append(f"{relative}: writes {table}; book stock through operations::stock::ledger")
+        if re.search(r"\btask_local\s*!", code):
+            errors.append(f"{relative}: task-local state; pass the caller as an explicit Ctx")
+        if re.search(r"\.oneshot\s*\(", code):
+            errors.append(f"{relative}: dispatches a request in-process; call the domain service instead")
+        if is_http_adapter(path):
+            if SQL_USE.search(code):
+                errors.append(f"{relative}: HTTP adapters only extract, delegate and respond; move SQL into a service")
+        elif path not in ADAPTER_FILES and "auth" not in path.relative_to(OPERATIONS).parts[:1] \
+                and "kernel" not in path.relative_to(OPERATIONS).parts[:1]:
+            if re.search(r"\baxum\s*::|\bkernel\s*::\s*http\b", code):
+                errors.append(f"{relative}: services are transport-neutral; HTTP types belong in the domain's http adapter")
+        projections = len(re.findall(r"\bjsonb_build_object\b", source))
+        allowed = budget.get(str(path.relative_to(OPERATIONS)), 0)
+        if projections > allowed:
+            errors.append(f"{relative}: {projections} SQL-built JSON projections exceed the budget of {allowed}; "
+                          "return typed rows (see backend/architecture/rust-json-projections.json)")
 
 
 def main():
@@ -151,12 +224,14 @@ def main():
         errors.append("Module dependency cycle: " + " -> ".join(cycle))
     for cycle in cycles(bean_graph):
         errors.append("Injected dependency cycle: " + " -> ".join(name.rsplit('.', 1)[-1] for name in cycle))
+    rust_sources = check_rust(owners, errors)
     if errors:
         print("Architecture boundary violations:")
         for error in sorted(set(errors)):
             print("  " + error)
         return 1
     print(f"Architecture boundaries OK: {len(POLICY)} modules, {len(sources)} production types, {len(tables)} owned tables; no module or injected-dependency cycles.")
+    print(f"Rust module dependencies, SQL ownership and operations layering checked in {rust_sources} files.")
     for module, dependencies in sorted(module_graph.items()):
         print(f"  {module} -> {', '.join(sorted(dependencies)) or '(none)'}")
     return 0

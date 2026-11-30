@@ -1,0 +1,40 @@
+name: Rust backend
+on:
+  pull_request:
+    paths: ['backend/rust/**', 'backend/src/main/resources/db/migration/**', '.github/workflows/rust.yml']
+  push:
+    paths: ['backend/rust/**', 'backend/src/main/resources/db/migration/**', '.github/workflows/rust.yml']
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18.7-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 2s --health-timeout 3s --health-retries 30
+    defaults:
+      run:
+        working-directory: backend/rust
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.99"
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: backend/rust
+      - name: Format
+        run: cargo fmt --check
+      - name: Lint
+        # Argument-count and type-complexity lints are tracked in docs/RUST_ARCHITECTURE.md#open-items.
+        run: cargo clippy --locked --all-targets -- -D warnings -A clippy::too_many_arguments -A clippy::type_complexity
+      - name: Integration tests
+        env:
+          DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
+        run: cargo test --locked

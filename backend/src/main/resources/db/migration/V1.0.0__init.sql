@@ -587,6 +587,8 @@ create table order_line_asset_assignments (
     constraint uq_order_assigned_asset unique (order_id, asset_instance_id)
 );
 
+create index order_asset_assignments_by_asset on order_line_asset_assignments(asset_instance_id);
+
 create table purchase_order_lines (
     ordered_quantity integer not null,
     received_quantity integer not null,
@@ -703,6 +705,7 @@ create table stock_reservations (
 );
 
 create table stock_transactions (
+    sequence bigint generated always as identity unique,
     issue_quantities JSONB NOT NULL DEFAULT '{}',
     position_quantities JSONB NOT NULL DEFAULT '{}',
     lot_id UUID,
@@ -958,6 +961,13 @@ create table loan_arrangements (
 -- Indexes and relationships are declared after all tables.
 create index ix_outbox_delivery on domain_event_outbox (status, available_at, occurred_at);
 create index ix_outbox_aggregate on domain_event_outbox (aggregate_type, aggregate_id, occurred_at);
+-- Wakes listening dispatchers when a transaction that recorded events commits (NOTIFY is delivered on commit).
+create function notify_outbox_committed() returns trigger language plpgsql as $$
+begin
+    perform pg_notify('inventory_outbox', '');
+    return null;
+end $$;
+create trigger outbox_committed after insert on domain_event_outbox for each statement execute function notify_outbox_committed();
 create index ix_reservation_item_status on stock_reservations (item_id, status);
 create index ix_reservation_order on stock_reservations (order_id);
 create index ix_return_submission_status on return_submissions (status, created_at);
@@ -967,6 +977,10 @@ create index ix_return_submission_user on return_submissions (returned_for_user_
 create index ix_tx_item_type on stock_transactions (item_id, type);
 create index ix_tx_asset_type on stock_transactions (asset_instance_id, type) where asset_instance_id is not null;
 create index ix_tx_occurred_page on stock_transactions (occurred_at desc, id desc);
+create index ix_tx_occurred_sequence on stock_transactions (occurred_at desc, sequence desc);
+create index ix_tx_item_occurred_sequence on stock_transactions (item_id, occurred_at desc, sequence desc);
+create index ix_tx_asset_occurred_sequence on stock_transactions (asset_instance_id, occurred_at desc, sequence desc)
+    where asset_instance_id is not null;
 create index ix_damage_item_status on damage_reports (item_id, status);
 create index ix_asset_item_active on asset_instances (item_id, active);
 create index ix_schedule_item_active on maintenance_schedules (item_id, active);
@@ -1145,6 +1159,7 @@ create index ix_handover_lines_item on custody_handover_lines (item_id);
 -- Case-insensitive exact code lookups (non-unique: uniqueness stays on the stored values).
 create index ix_asset_code_lower on asset_instances (lower(asset_code));
 alter table items add constraint ck_items_serialized_returnable check (tracking_mode <> 'serialized' or inventory_role = 'returnable');
+create index ix_items_catalog_page on items (lower(name), id) where active;
 create index ix_items_name_trgm on items using gin (lower(name) public.gin_trgm_ops);
 create index ix_items_sku_trgm on items using gin (lower(sku) public.gin_trgm_ops);
 create index ix_items_category_trgm on items using gin (lower(category) public.gin_trgm_ops);
@@ -1446,6 +1461,261 @@ create table revoked_sessions (
 );
 create index ix_revoked_sessions_expiry on revoked_sessions(expires_at);
 
+create table rust_dataset (
+    singleton boolean primary key default true check (singleton),
+    id uuid not null default gen_random_uuid()
+);
+insert into rust_dataset default values;
+
+-- Rust command ledger: the result of every idempotent command; sync_command_audit holds only offline-sync commands.
+create table rust_command_results (
+    command_id uuid primary key,
+    user_id uuid not null references app_users(id),
+    operation_type varchar(255) not null,
+    payload jsonb not null,
+    result jsonb,
+    created_at bigint not null
+);
+
+-- The role the Rust API authorizes `account` with. A development role preview runs on connections whose
+-- `inventory.preview` setting is `<account>|<role>`; every other connection uses the stored role.
+create function rust_role(account uuid, stored varchar)
+returns varchar language sql stable as $$
+select case when split_part(coalesce(current_setting('inventory.preview', true), ''), '|', 1) = account::text
+  then split_part(current_setting('inventory.preview', true), '|', 2) else stored end;
+$$;
+
+-- Rust catalog queries bind the account ID and evaluate policy before paging.
+create function rust_policy_visible(policy uuid, account uuid, needs_edit boolean)
+returns boolean language sql stable as $$
+select coalesce((select inventory_policy_visible(policy, u.id, r.role = 'admin',
+    case when needs_edit then r.role in ('warehouse_crew', 'admin') else r.role <> 'tenant' end,
+    needs_edit) from app_users u cross join lateral (select rust_role(u.id, u.role) as role) r
+    where u.id = account and u.active), false);
+$$;
+
+-- Inlinable variant for row filters: the caller reads the actor's flags once per statement (see `rust_actor`).
+create function rust_actor_visible(policy uuid, account uuid, is_admin boolean, sees_public boolean, needs_edit boolean)
+returns boolean language sql stable as $$
+select case when is_admin then true when policy is null then sees_public
+  else inventory_policy_visible(policy, account, is_admin, sees_public, needs_edit) end;
+$$;
+
+-- The active actor's visibility flags for `rust_actor_visible`; no row for an unknown or inactive account.
+create function rust_actor(account uuid)
+returns table(id uuid, is_admin boolean, sees_public boolean, edits_public boolean)
+language sql stable as $$
+select u.id, r.role = 'admin', r.role <> 'tenant', r.role in ('warehouse_crew', 'admin')
+from app_users u cross join lateral (select rust_role(u.id, u.role) as role) r where u.id = account and u.active;
+$$;
+
+create function rust_location_path_visible(parent uuid, account uuid)
+returns boolean language sql stable as $$
+with recursive path(id,parent_location_id,access_policy_id) as (
+    select l.id,l.parent_location_id,l.access_policy_id from storage_locations l where l.id=parent
+    union
+    select l.id,l.parent_location_id,l.access_policy_id from storage_locations l
+    join path p on p.parent_location_id=l.id
+)
+select not exists(select 1 from path where not rust_policy_visible(access_policy_id,account,false));
+$$;
+
+-- Project policy details under the same predicate used to select visible resources.
+create function rust_inventory_access_policy(policy uuid, account uuid)
+returns jsonb language sql stable as $$
+with selected as (
+    select p.*, u.name as owner_name,
+           p.owner_user_id=account or rust_role(a.id,a.role)='admin' as manages, rust_role(a.id,a.role)='admin' as is_admin
+    from inventory_access_policies p join app_users u on u.id=p.owner_user_id
+    join app_users a on a.id=account and a.active
+    where p.id=policy
+), location_policies as (
+    select p.id, l.id as location_id, l.name as location_name, p.owner_user_id
+    from inventory_access_links k join inventory_access_policies p on p.id=k.ancestor_policy_id
+    join storage_locations l on l.access_policy_id=p.id where k.policy_id=policy
+), grants as (
+    select g.policy_id, g.user_id, g.group_id, coalesce(g.user_id,g.group_id) as principal,
+           coalesce(u.name,s.name) as name, g.can_edit,
+           g.user_id=account or exists(select 1 from inventory_access_group_members m
+             where m.group_id=g.group_id and m.user_id=account) as mine
+    from inventory_access_grants g
+    left join app_users u on u.id=g.user_id left join inventory_access_groups s on s.id=g.group_id
+    where g.policy_id=policy or g.policy_id in (select id from location_policies)
+), inherited as (
+    select l.location_id,l.location_name,'owner' as kind,u.id as principal,u.name,true as can_edit,u.id=account as mine
+    from location_policies l join app_users u on u.id=l.owner_user_id
+    union all
+    select l.location_id,l.location_name,case when g.group_id is null then 'person' else 'group' end,
+           g.principal,g.name,g.can_edit,g.mine
+    from grants g join location_policies l on l.id=g.policy_id
+), granted as (
+    select 1 as ord,'owner' as kind,owner_user_id as principal,owner_name as name,true as can_edit from selected where owner_user_id=account
+    union all select 2,'admin',u.id,u.name,true from app_users u,selected p where u.id=account and p.is_admin
+    union all select 3,case when group_id is null then 'person' else 'group' end,principal,name,can_edit
+      from grants where policy_id=policy and mine
+    union all select 4,'location',i.location_id,i.location_name,bool_or(i.can_edit) from inherited i
+      where i.mine and i.kind<>'owner' group by i.location_id,i.location_name
+    union all select 5,'location',i.location_id,i.location_name,true from inherited i
+      where i.mine and i.kind='owner'
+), source_rows as (
+    select * from granted
+    -- Public use is a source only when nothing else already grants access.
+    union all select 6,'public_use',owner_user_id,owner_name,false from selected p where p.public_use
+      and not p.manages and not exists(select 1 from granted)
+      and exists(select 1 from app_users u where u.id=account and rust_role(u.id,u.role)<>'tenant')
+)
+select coalesce((select jsonb_build_object(
+    'privateResource',true,'ownerId',p.owner_user_id,'ownerName',p.owner_name,'revision',p.revision,
+    'canEdit',rust_policy_visible(policy,account,true),'canManage',p.manages,'publicUse',p.public_use,
+    'grants',case when p.manages then coalesce((select jsonb_agg(jsonb_build_object(
+        'userId',g.user_id,'groupId',g.group_id,'name',g.name,'canEdit',g.can_edit)
+        order by lower(g.name),g.principal) from grants g where g.policy_id=policy),'[]') else '[]' end,
+    'inherited',case when p.manages then coalesce((select jsonb_agg(jsonb_build_object(
+        'locationId',i.location_id,'locationName',i.location_name,'kind',i.kind,
+        'principalId',i.principal,'name',i.name,'canEdit',i.can_edit)
+        order by lower(i.location_name),lower(i.name),i.principal) from inherited i),'[]') else '[]' end,
+    'sources',coalesce((select jsonb_agg(jsonb_build_object('kind',s.kind,'principalId',s.principal,
+        'name',s.name,'canEdit',s.can_edit) order by s.ord,lower(s.name),s.principal) from source_rows s),'[]'),
+    -- Owner, then direct grants, then inherited location access (each in its list order).
+    'audience',coalesce((select jsonb_agg(jsonb_build_object('kind',a.kind,'principalId',a.principal,
+        'name',a.name,'canEdit',a.can_edit) order by a.ord,a.first,a.second,a.principal)
+        from (select 0 as ord,'' as first,'' as second,'owner' as kind,p.owner_user_id as principal,p.owner_name as name,true as can_edit
+              union all select 1,lower(g.name),'',case when g.group_id is null then 'person' else 'group' end,g.principal,g.name,g.can_edit
+                from grants g where g.policy_id=policy
+              union all select 2,lower(i.location_name),lower(i.name),case when i.kind='group' then 'group' else 'person' end,
+                i.principal,i.name,i.can_edit from inherited i) a),'[]')
+    ) from selected p), jsonb_build_object('privateResource',false,'ownerId',null,'ownerName',null,'revision',0,
+        'canEdit',false,'canManage',false,'publicUse',false,
+        'grants','[]'::jsonb,'inherited','[]'::jsonb,'sources','[]'::jsonb,'audience','[]'::jsonb));
+$$;
+
+-- Inlinable: public resources (no policy) get the constant view without running the policy projection per row.
+create function rust_inventory_access(policy uuid, account uuid)
+returns jsonb language sql stable as $$
+select case when policy is null then '{"privateResource":false,"ownerId":null,"ownerName":null,"revision":0,
+    "canEdit":false,"canManage":false,"publicUse":false,"grants":[],"inherited":[],"sources":[],"audience":[]}'::jsonb
+  else rust_inventory_access_policy(policy, account) end;
+$$;
+
+-- Quantities are stored in inventory units, including hundredths for measured consumables.
+create function rust_item_stock(target uuid)
+returns table(total_owned bigint,on_hand bigint,checked_out bigint,in_transit bigint,damaged bigint,
+              reserved bigint,available bigint,maintenance bigint,ordered bigint)
+language sql stable as $$
+with candidate as (select * from items where id=target),
+ledger as (
+    select coalesce(sum(case
+        when t.type in ('added','received','adjusted','checkin','transfer_in') then t.quantity::bigint
+        when t.type in ('checkout','transfer_out') or (t.type='written_off' and not t.custody_write_off)
+        then -t.quantity::bigint else 0 end),0)::bigint as hand,
+        coalesce(sum(case when t.type='checkout' then t.quantity::bigint
+        when t.type in ('checkin','consumed') or (t.type='written_off' and t.custody_write_off)
+          or (t.type='missing' and t.related_entity_type is distinct from 'inventory_transfer')
+        then -t.quantity::bigint else 0 end),0)::bigint as custody
+    from stock_transactions t where t.item_id=target
+), positions as (
+    select coalesce(sum(p.quantity_in_transit),0)::bigint as transit,
+      coalesce(sum(case when l.id is not null and (l.status<>'available' or l.expiry_date <
+        extract(epoch from date_trunc('day',now() at time zone 'UTC') at time zone 'UTC')*1000)
+        then greatest(p.quantity_on_hand-p.quantity_damaged,0) else p.quantity_quarantined end),0)::bigint as blocked
+    from inventory_positions p left join inventory_lots l on l.id=p.lot_id where p.item_id=target
+), physical_damage as (
+    select coalesce(sum(greatest(d.quantity-d.repaired_quantity-d.written_off_quantity,0)),0)::bigint as held
+    from damage_reports d where d.item_id=target and d.status not in ('resolved','returned_to_service','written_off')
+), reservations as (
+    select coalesce(sum(r.reserved_quantity-r.released_quantity),0)::bigint as held
+    from stock_reservations r where r.item_id=target and r.status in ('active','partially_released')
+), assets as (
+    select
+      count(*) filter(where a.availability_status not in ('in_transit','in_custody','in_field','returned_pending_check')) as hand,
+      count(*) filter(where a.availability_status in ('in_custody','in_field','returned_pending_check')) as custody,
+      count(*) filter(where a.availability_status='in_transit') as transit,
+      count(*) filter(where a.availability_status not in ('in_transit','in_custody','in_field','returned_pending_check') and
+         (a.availability_status in ('damaged','in_repair') or a.condition_status in ('damaged','unsafe'))) as damaged,
+      count(*) filter(where a.availability_status in ('reserved','staged')) as reserved,
+      count(*) filter(where a.availability_status='available' and a.condition_status not in ('damaged','unsafe') and not a.out_of_service) as available
+    from asset_instances a where a.item_id=target and a.active and a.availability_status not in ('lost','written_off') and a.condition_status<>'lost'
+), physical as (
+    select greatest(l.hand,0) as hand,greatest(l.custody,0) as custody,p.transit,d.held as damaged,r.held as reserved,
+           greatest(0,l.hand-d.held-r.held-p.blocked) as available
+    from ledger l,positions p,physical_damage d,reservations r,candidate i where i.tracking_mode<>'serialized'
+    union all select a.* from assets a,candidate i where i.tracking_mode='serialized'
+)
+select p.hand+p.custody+p.transit,p.hand,p.custody,p.transit,p.damaged,p.reserved,
+       case when i.out_of_service then 0 else p.available end,
+       case when i.out_of_service then p.available else 0 end,
+       (select coalesce(sum(l.ordered_quantity-l.received_quantity),0)::bigint
+        from purchase_order_lines l join purchase_orders o on o.id=l.purchase_order_id
+        where l.item_id=i.id and o.status in ('ordered','partially_received'))
+from physical p,candidate i;
+$$;
+
+-- Apply position-bound reservations first, then distribute location reservations by expiry.
+create function rust_fefo_positions(target uuid)
+returns table(position_id uuid, reserved bigint, available bigint)
+language sql stable as $$
+with explicit as (
+    select r.position_id,sum(r.reserved_quantity-r.released_quantity)::bigint as held
+    from stock_reservations r where r.item_id=target and r.position_id is not null
+      and r.status in ('active','partially_released') group by r.position_id
+), unassigned as (
+    select r.location_id,sum(r.reserved_quantity-r.released_quantity)::bigint as held
+    from stock_reservations r where r.item_id=target and r.position_id is null and r.location_id is not null
+      and r.status in ('active','partially_released') group by r.location_id
+), amounts as (
+    select p.id,p.location_id,l.expiry_date,p.lot_id,
+        coalesce(e.held,0) as explicit,coalesce(u.held,0) as unassigned,
+        case when l.id is not null and (l.status<>'available' or l.expiry_date<
+            extract(epoch from date_trunc('day',now() at time zone 'UTC') at time zone 'UTC')*1000)
+          then 0::bigint else greatest(0,p.quantity_on_hand::bigint-p.quantity_damaged-p.quantity_quarantined) end as usable
+    from inventory_positions p left join inventory_lots l on l.id=p.lot_id
+    left join explicit e on e.position_id=p.id left join unassigned u on u.location_id=p.location_id
+    where p.item_id=target
+), assigned as (
+    select a.*,least(greatest(0,usable-explicit),greatest(0,unassigned-coalesce(
+        sum(greatest(0,usable-explicit)) over(partition by location_id order by expiry_date asc nulls last,lot_id,id
+          rows between unbounded preceding and 1 preceding),0)))::bigint as shared
+    from amounts a
+)
+select id,explicit+shared,greatest(0,usable-explicit-shared) from assigned;
+$$;
+
+-- Snapshot values of the availability history: restricted (external or commitment-gated) organization
+-- stock is only available through an event commitment, as in the item view and Quarkus.
+create function rust_history_stock(target uuid)
+returns table(total_owned bigint, available bigint) language sql stable as $$
+select s.total_owned, case when i.access_policy_id is null and (i.ownership_type<>'organization'
+    or i.availability_policy<>'available') then 0 else s.available end
+from items i cross join lateral rust_item_stock(i.id) s where i.id=target;
+$$;
+
+create function rust_capture_stock_history() returns trigger language plpgsql as $$
+declare
+    stock record;
+    previous record;
+    observed bigint;
+begin
+    if current_setting('inventory.backend',true) is distinct from 'rust' then
+        return null;
+    end if;
+    select * into stock from rust_history_stock(new.item_id);
+    if not found then return null; end if;
+    select total_stock,available_stock into previous from item_stock_history
+        where item_id=new.item_id order by sequence desc limit 1;
+    if not found or previous.total_stock is distinct from stock.total_owned
+                 or previous.available_stock is distinct from stock.available then
+        observed := (extract(epoch from clock_timestamp()) * 1000)::bigint;
+        insert into item_stock_history(id,item_id,created_at,updated_at,total_stock,available_stock)
+            values(gen_random_uuid(),new.item_id,observed,observed,stock.total_owned,stock.available);
+    end if;
+    delete from stock_history_pending where item_id=new.item_id and transaction_id=new.transaction_id;
+    return null;
+end;
+$$;
+
+create constraint trigger rust_stock_snapshot after insert on stock_history_pending
+    deferrable initially deferred for each row execute function rust_capture_stock_history();
+
 create table handover_evidence (
  id uuid primary key default gen_random_uuid(), created_at bigint not null default (extract(epoch from now()) * 1000)::bigint, updated_at bigint not null default (extract(epoch from now()) * 1000)::bigint,
  handover_id uuid not null references custody_handovers(id), recorded_by_id uuid not null references app_users(id),
@@ -1472,6 +1742,9 @@ end $$;
 alter table event_occurrences add column order_deadline bigint;
 
 alter table maintenance_schedules add column category_template varchar(255);
+create unique index uq_active_maintenance_category_scope
+    on maintenance_schedules (item_id, asset_instance_id, category_template) nulls not distinct
+    where active and category_template is not null;
 
 alter table stock_transactions add column reverses_id uuid unique references stock_transactions(id);
 alter table stock_transactions add column reversed_by_id uuid references app_users(id);
@@ -1484,13 +1757,13 @@ alter table stock_transactions add constraint ck_movement_signed_quantity check 
 create unique index uq_items_sku_lower on items(lower(sku));
 
 -- Catalog attention filters use schedule-specific warning windows and the same signed usage meter as checkout.
-create function inventory_maintenance_attention(target_item uuid) returns boolean language sql stable as $$
- select exists(select 1 from items i where i.id=target_item and i.out_of_service)
- or exists(select 1 from asset_instances a where a.item_id=target_item and a.active and a.out_of_service)
- or exists(
-  select 1 from maintenance_schedules s join items i on i.id=s.item_id
+-- Items among `targets` that need maintenance attention (an item can appear more than once).
+create function inventory_maintenance_attention_items(targets uuid[]) returns setof uuid language sql stable as $$
+ select i.id from items i where i.id=any(targets) and i.out_of_service
+ union all select a.item_id from asset_instances a where a.item_id=any(targets) and a.active and a.out_of_service
+ union all select s.item_id from maintenance_schedules s join items i on i.id=s.item_id
   left join asset_instances a on a.id=s.asset_instance_id
-  where s.item_id=target_item and s.active and (s.asset_instance_id is null or a.active) and
+  where s.item_id=any(targets) and s.active and (s.asset_instance_id is null or a.active) and
   case s.interval_type
    when 'date' then s.next_due_at is null or s.warning_window is null
     or s.next_due_at <= (extract(epoch from now()) * 1000)::bigint + s.warning_window * 86400000::bigint
@@ -1501,8 +1774,12 @@ create function inventory_maintenance_attention(target_item uuid) returns boolea
     or coalesce((select sum(sign(t.quantity)) from stock_transactions t where t.item_id=s.item_id and t.type='checkout'
       and (s.asset_instance_id is null or t.asset_instance_id=s.asset_instance_id)),0) + s.warning_window >= s.next_due_value
    else true
-  end
- );
+  end;
+$$;
+
+-- One item; pages use `inventory_maintenance_attention_items` once for all their rows.
+create function inventory_maintenance_attention(target_item uuid) returns boolean language sql stable as $$
+ select exists(select 1 from inventory_maintenance_attention_items(array[target_item]));
 $$;
 
 -- Reporting owns its job queue. Baseline-only: recreate disposable databases after this change.
@@ -1566,6 +1843,8 @@ create table csv_import_jobs (
     command_id uuid not null unique,
     filename varchar(255) not null,
     status varchar(16) not null default 'queued' check (status in ('queued','running','completed','failed')),
+    lease uuid,
+    lease_until bigint,
     cursor integer not null default 0 check (cursor >= 0),
     total_rows integer not null check (total_rows > 0),
     total_steps integer not null check (total_steps > 0 and cursor <= total_steps),

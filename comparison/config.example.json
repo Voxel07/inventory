@@ -1,0 +1,81 @@
+{
+  "timeout_seconds": 15,
+  "psql": [
+    "psql"
+  ],
+  "java": {
+    "base_url": "http://127.0.0.1:8080",
+    "db": "postgresql://inventory:CHANGE_ME@127.0.0.1:55432/inventory_cmp_java",
+    "default_actor": "admin",
+    "actors": {
+      "admin": {
+        "X-Actor-Id": "cmp-{run}-admin",
+        "X-Actor-Name": "Comparison Admin",
+        "X-Actor-Role": "admin"
+      },
+      "admin2": {
+        "X-Actor-Id": "cmp-{run}-admin2",
+        "X-Actor-Name": "Comparison Reviewer",
+        "X-Actor-Role": "admin"
+      },
+      "warehouse": {
+        "X-Actor-Id": "cmp-{run}-warehouse",
+        "X-Actor-Name": "Comparison Warehouse",
+        "X-Actor-Role": "warehouse_crew"
+      },
+      "read_only": {
+        "X-Actor-Id": "cmp-{run}-reader",
+        "X-Actor-Name": "Comparison Reader",
+        "X-Actor-Role": "read_only"
+      },
+      "tenant": {
+        "X-Actor-Id": "cmp-{run}-tenant",
+        "X-Actor-Name": "Comparison Tenant",
+        "X-Actor-Role": "tenant"
+      },
+      "victim": {
+        "X-Actor-Id": "cmp-{run}-victim",
+        "X-Actor-Name": "Comparison Leaver",
+        "X-Actor-Role": "read_only"
+      }
+    }
+  },
+  "rust": {
+    "base_url": "http://127.0.0.1:8090",
+    "db": "postgresql://inventory:CHANGE_ME@127.0.0.1:55432/inventory_rust",
+    "default_actor": "admin",
+    "actors": {
+      "admin": {
+        "X-Actor-Id": "cmp-{run}-admin",
+        "X-Actor-Name": "Comparison Admin",
+        "X-Actor-Role": "admin"
+      },
+      "admin2": {
+        "X-Actor-Id": "cmp-{run}-admin2",
+        "X-Actor-Name": "Comparison Reviewer",
+        "X-Actor-Role": "admin"
+      },
+      "warehouse": {
+        "X-Actor-Id": "cmp-{run}-warehouse",
+        "X-Actor-Name": "Comparison Warehouse",
+        "X-Actor-Role": "warehouse_crew"
+      },
+      "read_only": {
+        "X-Actor-Id": "cmp-{run}-reader",
+        "X-Actor-Name": "Comparison Reader",
+        "X-Actor-Role": "read_only"
+      },
+      "tenant": {
+        "X-Actor-Id": "cmp-{run}-tenant",
+        "X-Actor-Name": "Comparison Tenant",
+        "X-Actor-Role": "tenant"
+      },
+      "victim": {
+        "X-Actor-Id": "cmp-{run}-victim",
+        "X-Actor-Name": "Comparison Leaver",
+        "X-Actor-Role": "read_only"
+      }
+    },
+    "_comment": "RUST_DEV_AUTH=true accepts the same X-Actor-* headers as the Quarkus dev profile"
+  }
+}

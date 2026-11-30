@@ -1,0 +1,108 @@
+# Side-by-side Rust API next to the Quarkus stack in docker-compose.yml:
+#   docker compose -f docker-compose.yml -f docker-compose.rust.yml up -d
+# The Rust API gets its own database (RUST_DB_NAME) on the shared PostgreSQL, its own media volume
+# and a second frontend container on its own origin. Setup: docs/RUST_BACKEND.md#side-by-side-deployment
+x-rust-api: &rust-api
+  image: ${RUST_API_IMAGE:-ghcr.io/voxel07/inventory-backend-rust:latest}
+  build:
+    context: ./backend
+    dockerfile: rust/Dockerfile
+  environment: &rust-api-environment
+    # DB_PASSWORD is embedded in a URL: use a URL-safe secret such as `openssl rand -hex 32`.
+    DATABASE_URL: postgres://inventory:${DB_PASSWORD:?Set DB_PASSWORD to a unique secret (openssl rand -hex 32)}@postgres:5432/${RUST_DB_NAME:-inventory_rust}
+    DATABASE_MAX_CONNECTIONS: ${RUST_DB_POOL_SIZE:-5}
+    RUST_LOG: ${RUST_LOG:-info}
+  depends_on:
+    postgres:
+      condition: service_healthy
+
+services:
+  # Creates the database on first start and applies the baseline once; later runs change nothing.
+  inventory-api-rust-init:
+    <<: *rust-api
+    command: ["init-db"]
+    restart: "no"
+
+  inventory-api-rust:
+    <<: *rust-api
+    ports:
+      - "${RUST_API_BIND_ADDRESS:-127.0.0.1}:${RUST_API_PORT:-8081}:8080"
+    environment:
+      <<: *rust-api-environment
+      INVENTORY_PROCESS_ROLE: all
+      EVENT_BACKEND: memory
+      # Per caller and process, independent of the Quarkus quota (same defaults as Quarkus production).
+      API_RATE_LIMIT_REQUESTS: ${RUST_API_RATE_LIMIT_REQUESTS:-300}
+      API_RATE_LIMIT_WINDOW_SECONDS: ${RUST_API_RATE_LIMIT_WINDOW_SECONDS:-60}
+      # One API instance here; `redis` (with REDIS_URL) shares the budget across several.
+      API_RATE_LIMIT_BACKEND: ${RUST_API_RATE_LIMIT_BACKEND:-memory}
+      # Same reverse-proxy policy as the Quarkus API: anonymous callers are charged to the client address.
+      PROXY_ADDRESS_FORWARDING: ${PROXY_ADDRESS_FORWARDING:-false}
+      PROXY_ALLOW_FORWARDED: ${PROXY_ALLOW_FORWARDED:-true}
+      PROXY_ALLOW_X_FORWARDED: ${PROXY_ALLOW_X_FORWARDED:-false}
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
+      IMPERSONATION_ENABLED: ${IMPERSONATION_ENABLED:-false}
+      OIDC_CLIENT_SECRET: ${BACKEND_OIDC_CLIENT_SECRET:-}
+      OIDC_REQUIRE_INTROSPECTION: ${OIDC_REQUIRE_INTROSPECTION:-false}
+      # The Rust frontend's origin (scheme://host[:port]); comma separated for several.
+      CORS_ORIGINS: ${RUST_CORS_ORIGINS:-http://localhost:3334}
+      # Authentik issuer with HTTPS, exactly as its discovery document reports it (trailing slash included).
+      OIDC_AUTH_SERVER_URL: ${OIDC_AUTH_SERVER_URL:-http://localhost:9000/application/o/inventory/}
+      OIDC_CLIENT_ID: ${BACKEND_OIDC_CLIENT_ID:-${OIDC_CLIENT_ID:-inventory}}
+      INVENTORY_TIMEZONE: ${INVENTORY_TIMEZONE:-Europe/Berlin}
+      INVENTORY_ACCESS_GROUP: ${INVENTORY_ACCESS_GROUP:-inventory}
+      INVENTORY_BOOTSTRAP_ADMINS: ${INVENTORY_BOOTSTRAP_ADMINS:-}
+      INVENTORY_PUBLIC_URL: ${RUST_PUBLIC_URL:-http://localhost:3334}
+      INVENTORY_NOTIFICATION_WEBHOOK_URL: ${INVENTORY_NOTIFICATION_WEBHOOK_URL:-}
+      INVENTORY_NOTIFICATION_WEBHOOK_TOKEN: ${INVENTORY_NOTIFICATION_WEBHOOK_TOKEN:-}
+      INVENTORY_NOTIFICATION_NTFY_URL: ${INVENTORY_NOTIFICATION_NTFY_URL:-http://ntfy}
+      INVENTORY_NOTIFICATION_NTFY_PUBLIC_URL: ${INVENTORY_NOTIFICATION_NTFY_PUBLIC_URL:-http://localhost:8090}
+      INVENTORY_NOTIFICATION_NTFY_TOKEN: ${INVENTORY_NOTIFICATION_NTFY_TOKEN:-}
+      INVENTORY_NOTIFICATION_NTFY_USERNAME: ${INVENTORY_NOTIFICATION_NTFY_USERNAME:-}
+      INVENTORY_NOTIFICATION_NTFY_PASSWORD: ${INVENTORY_NOTIFICATION_NTFY_PASSWORD:-}
+      # Separate admin topics, so subscribers can tell the two deployments apart.
+      INVENTORY_NOTIFICATION_NTFY_ITEMS_TOPIC: ${RUST_NTFY_ITEMS_TOPIC:-inventory-rust-items}
+      INVENTORY_NOTIFICATION_NTFY_ITEMS_ACTIONS: ${INVENTORY_NOTIFICATION_NTFY_ITEMS_ACTIONS:-created,deleted}
+      INVENTORY_NOTIFICATION_NTFY_ASSEMBLIES_TOPIC: ${RUST_NTFY_ASSEMBLIES_TOPIC:-inventory-rust-assemblies}
+      INVENTORY_NOTIFICATION_NTFY_ASSEMBLIES_ACTIONS: ${INVENTORY_NOTIFICATION_NTFY_ASSEMBLIES_ACTIONS:-created,deleted}
+      INVENTORY_NOTIFICATION_NTFY_USERS_TOPIC: ${RUST_NTFY_USERS_TOPIC:-inventory-rust-users}
+      INVENTORY_NOTIFICATION_NTFY_TOPICS_INTERVAL: ${INVENTORY_NOTIFICATION_NTFY_TOPICS_INTERVAL:-60s}
+      MEDIA_MODE: ${MEDIA_MODE:-local}
+      MEDIA_LOCAL_DIRECTORY: /data/media
+      S3_ENDPOINT: ${S3_ENDPOINT:-}
+      S3_BUCKET: ${RUST_S3_BUCKET:-inventory-rust}
+      S3_REGION: ${S3_REGION:-garage}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-}
+    depends_on:
+      inventory-api-rust-init:
+        condition: service_completed_successfully
+    volumes:
+      - inventory-media-rust:/data/media
+    # Measured peak under load: 15 MiB (comparison/PERFORMANCE.md); the limit leaves ample headroom.
+    mem_limit: 256m
+    restart: unless-stopped
+
+  # Same frontend build, on its own origin: session storage, IndexedDB and the service worker stay separate.
+  inventory-app-rust:
+    build:
+      context: .
+      args:
+        - APP_VERSION=${APP_VERSION:-dev}
+    ports:
+      - "${RUST_APP_BIND_ADDRESS:-127.0.0.1}:${RUST_APP_PORT:-3334}:8080"
+    environment:
+      VITE_API_URL: ${RUST_VITE_API_URL:-http://localhost:8081}
+      VITE_OIDC_AUTHORITY: ${VITE_OIDC_AUTHORITY-}
+      VITE_OIDC_CLIENT_ID: ${VITE_OIDC_CLIENT_ID:-${OIDC_CLIENT_ID:-inventory}}
+      VITE_OIDC_REDIRECT_URI: ${RUST_VITE_OIDC_REDIRECT_URI:-http://localhost:3334/}
+      VITE_OIDC_SCOPE: ${VITE_OIDC_SCOPE:-openid profile email offline_access}
+      VITE_DEV_LOGIN: "false"
+      VITE_IMPERSONATION: "false"
+    depends_on:
+      inventory-api-rust:
+        condition: service_started
+    restart: unless-stopped
+
+volumes:
+  inventory-media-rust:

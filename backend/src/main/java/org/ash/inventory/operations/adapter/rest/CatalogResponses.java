@@ -45,13 +45,14 @@ public class CatalogResponses {
     /** Weak ETag of the faction list derived from the committed revision; a match skips all catalog reads. */
     @Transactional
     public String factionsEtag(String eventType) {
-        return "W/\"" + revisions.factions() + "." + Integer.toHexString(eventType.trim().hashCode()) + "\"";
+        return "W/\"" + revisions.factions() + "." + Integer.toHexString(eventType.trim().toUpperCase(java.util.Locale.ROOT).hashCode()) + "\"";
     }
 
     @org.ash.inventory.platform.persistence.ConsistentRead
     @Transactional(Transactional.TxType.REQUIRES_NEW)
     public String factions(String eventType) {
-        String normalized = eventType == null || eventType.isBlank() ? "" : eventType.trim();
+        // Event types are stored upper case (CatalogService normalizes them on write).
+        String normalized = eventType == null || eventType.isBlank() ? "" : eventType.trim().toUpperCase(java.util.Locale.ROOT);
         if (normalized.length() > 255) throw ApiException.badRequest("eventType is too long");
         return selectFactions(cachedFactions(revisions.factions()), normalized);
     }

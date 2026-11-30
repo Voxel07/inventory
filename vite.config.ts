@@ -51,7 +51,7 @@ export default defineConfig({
   server: {
     proxy: {
       '/api': {
-        target: 'http://127.0.0.1:8080',
+        target: process.env.INVENTORY_API_TARGET ?? 'http://127.0.0.1:8080',
         changeOrigin: true,
         configure(proxy) {
           // The browser calls Vite on the same origin; the upstream request is server-to-server.
