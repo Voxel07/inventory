@@ -4,7 +4,7 @@
 
 services:
   traefik:
-    image: traefik:v3.7.19
+    image: traefik:v3.8.2
     container_name: traefik
     restart: unless-stopped
     command:
@@ -30,7 +30,7 @@ services:
       - garage-net
 
   garage:
-    image: dxflrs/garage:v2.5.0
+    image: dxflrs/garage:v2.6.0
     container_name: garage
     restart: unless-stopped
     ports:

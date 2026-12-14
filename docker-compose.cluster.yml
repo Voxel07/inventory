@@ -119,7 +119,7 @@ services:
     restart: unless-stopped
 
   valkey:
-    image: valkey/valkey:9.1.3-alpine
+    image: valkey/valkey:9.2.2-alpine
     command: ["valkey-server", "--appendonly", "yes", "--save", "60", "1", "--loglevel", "warning"]
     ports:
       # Valkey has no password here: bind only to loopback or a firewalled private address.
@@ -134,7 +134,7 @@ services:
     restart: unless-stopped
 
   garage:
-    image: dxflrs/garage:v2.5.0
+    image: dxflrs/garage:v2.6.0
     restart: unless-stopped
     ports:
       - "${GARAGE_S3_BIND_ADDRESS:-0.0.0.0}:3900:3900" # S3 API

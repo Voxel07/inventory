@@ -113,7 +113,7 @@ services:
 
   # Setup and credentials: docs/NTFY.md. Shares the default network with the API.
   ntfy:
-    image: binwiederhier/ntfy:v2.38.1
+    image: binwiederhier/ntfy:v2.38.4
     command: ["serve"]
     environment:
       TZ: ${INVENTORY_TIMEZONE:-Europe/Berlin}

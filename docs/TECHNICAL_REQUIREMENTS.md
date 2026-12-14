@@ -78,7 +78,7 @@ Source: [Maven project](../backend/pom.xml), [runtime configuration](../backend/
 | Reference caching | Quarkus Cache / Caffeine, committed revision keys |
 | Cluster support | Quarkus Redis client communicating with Valkey |
 | Media | Quarkus Amazon S3, AWS SDK URL connection client, or local filesystem |
-| AI integration | `quarkus-mcp-server-http:2.0.1`; 31 tools (including shared order commands), 3 resources, 2 prompts |
+| AI integration | `quarkus-mcp-server-http:2.1.1`; 31 tools (including shared order commands), 3 resources, 2 prompts |
 | Verification libraries | Quarkus JUnit and REST Assured; configured tests use PostgreSQL |
 
 Every profile, including the isolated telemetry-export checks, uses PostgreSQL. There is no Failsafe suite; the `native` profile only builds the native image.

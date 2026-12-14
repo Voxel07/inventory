@@ -2,7 +2,7 @@
 # Garage refuses to start without real secrets; admin API and WebUI bind to loopback (use an SSH tunnel).
 services:
   garage:
-    image: dxflrs/garage:v2.5.0
+    image: dxflrs/garage:v2.6.0
     container_name: garage
     restart: unless-stopped
     ports:

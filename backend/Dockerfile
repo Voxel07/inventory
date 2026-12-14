@@ -4,7 +4,7 @@ COPY pom.xml .
 COPY src ./src
 RUN mvn -B -DskipTests package
 
-FROM eclipse-temurin:25.0.5_8-jre
+FROM eclipse-temurin:25.0.5.1_2-jre
 WORKDIR /deployments
 COPY --from=build /workspace/target/quarkus-app/ ./
 EXPOSE 8080
