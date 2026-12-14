@@ -195,6 +195,12 @@ public class ActorService {
                 ? java.util.Optional.of(token.scopes()) : java.util.Optional.empty();
     }
 
+    /** The personal MCP access token behind this request; empty for interactive sign-ins. */
+    public java.util.Optional<java.util.UUID> mcpTokenId() {
+        return identity != null && !identity.isAnonymous() && identity.getPrincipal() instanceof McpTokenPrincipal token
+                ? java.util.Optional.of(token.tokenId()) : java.util.Optional.empty();
+    }
+
     /** Rejects the call when an access token's scopes do not cover {@code scope}; interactive sign-ins pass. */
     public void requireMcpScope(String scope) {
         var granted = mcpTokenScopes();

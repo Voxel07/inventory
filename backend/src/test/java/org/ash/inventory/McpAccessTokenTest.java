@@ -117,6 +117,38 @@ class McpAccessTokenTest {
     }
 
     @Test
+    void mcpChangesAreAuditedWithChannelTokenAndOwner() throws Exception {
+        String crew = actor();
+        String shelf = TestLocations.section(() -> as(crew, "warehouse_crew"), Map.of("name", "MCP shelf " + UUID.randomUUID()));
+        var created = create(crew, "warehouse_crew", "Audit agent", List.of("catalog:write", "stock:write"), 30)
+                .statusCode(200).extract().jsonPath();
+        String secret = created.getString("secret");
+        String tokenId = created.getString("token.id");
+        String session = session(secret);
+
+        var item = rpc(session, secret, "tools/call", Map.of("name", "create_item", "arguments", Map.of("input",
+                Map.of("name", "Audited " + UUID.randomUUID(), "category", "Token tests", "amount", 3, "storageLocation", shelf))));
+        assertFalse(item.path("result").path("isError").asBoolean(), item.toString());
+        String itemId = JSON.readTree(item.path("result").path("content").path(0).path("text").asText()).path("id").asText();
+
+        // The ledger row names the token owner as the user and records the channel and token.
+        as(crew, "warehouse_crew").get("/api/transactions?itemId=" + itemId).then().statusCode(200)
+                .body("size()", is(1)).body("[0].channel", is("mcp")).body("[0].mcpTokenName", is("Audit agent"))
+                .body("[0].expand.userId.name", is(crew));
+
+        // So does the audit event.
+        Object[] event = (Object[]) QuarkusTransaction.requiringNew().call(() -> em.createNativeQuery(
+                "select channel, cast(mcp_token_id as text), cast(actor_id as text) from domain_event_outbox where aggregate_id = cast(:id as uuid) and event_type = 'catalog.changed'")
+                .setParameter("id", itemId).getSingleResult());
+        assertEquals("mcp", event[0]);
+        assertEquals(tokenId, event[1]);
+
+        // The same movement booked in the app stays app-channel.
+        as(crew, "warehouse_crew").body(Map.of("itemId", itemId, "transactionType", "adjusted", "quantityChanged", 1, "reason", "Count", "locationId", shelf))
+                .post("/api/transactions").then().statusCode(200).body("channel", is("app")).body("mcpTokenName", nullValue());
+    }
+
+    @Test
     void unknownExpiredAndDeactivatedTokensAreUnauthorized() {
         mcp("ashmcp_unknown-token-value", initialize()).then().statusCode(401);
 

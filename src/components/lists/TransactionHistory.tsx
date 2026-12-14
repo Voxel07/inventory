@@ -12,6 +12,7 @@ import {
     Typography,
     Box,
     Stack,
+    Tooltip,
     useMediaQuery,
     useTheme,
 } from '@mui/material';
@@ -56,6 +57,18 @@ export function TransactionHistory({ transactions, users, isLoading }: Props) {
         }
         const foundUser = users?.find((u) => u.id === tx.userId);
         return foundUser ? foundUser.name?.trim() || foundUser.email?.trim() || tx.userId : tx.userId || '—';
+    }
+
+    function actorCell(tx: StockTransaction) {
+        if (tx.channel !== 'mcp') return getUserName(tx);
+        return (
+            <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75 }}>
+                {getUserName(tx)}
+                <Tooltip title={tx.mcpTokenName ? t('lists.transactionHistory.viaMcpToken', { name: tx.mcpTokenName }) : t('lists.transactionHistory.viaMcpSignIn')}>
+                    <Chip size="small" variant="outlined" label={t('lists.transactionHistory.viaMcp')} sx={{ height: 18, fontSize: '0.65rem' }} />
+                </Tooltip>
+            </Box>
+        );
     }
 
     function reversalActor(tx: StockTransaction) {
@@ -133,7 +146,7 @@ export function TransactionHistory({ transactions, users, isLoading }: Props) {
                             <Typography sx={{ fontWeight: 700, overflowWrap: 'anywhere' }}>{tx.itemName}</Typography>
                             {assetChip(tx)}
                             <Typography variant="caption" color="text.secondary">
-                                {formatDateTime(tx.timestamp)} · {getUserName(tx)}
+                                {formatDateTime(tx.timestamp)} · {actorCell(tx)}
                             </Typography>
                         </Box>
                         <Chip label={formatStatus(tx.transactionType)} color={transactionColor(tx.transactionType)} size="small" />
@@ -190,7 +203,7 @@ export function TransactionHistory({ transactions, users, isLoading }: Props) {
                                     size="small"
                                 />
                             </TableCell>
-                            <TableCell>{getUserName(tx)}</TableCell>
+                            <TableCell>{actorCell(tx)}</TableCell>
                             <TableCell align="right">{tx.quantityChanged}</TableCell>
                             <TableCell>{tx.reason}</TableCell>
                             <TableCell>{orderChip(tx, true) ?? '—'}</TableCell>

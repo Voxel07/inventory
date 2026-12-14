@@ -40,6 +40,8 @@ const LIFETIMES = [30, 90, 180, 365] as const;
 const FORMAT_KEYS: Record<McpConfigFormat, TranslationKey> = {
   json: 'profile.mcp.formats.json',
   cli: 'profile.mcp.formats.cli',
+  desktop: 'profile.mcp.formats.desktop',
+  codex: 'profile.mcp.formats.codex',
 };
 const NO_ACCESS = Object.fromEntries(MCP_AREAS.map((area) => [area, 'none'])) as Record<McpArea, McpAccessLevel>;
 
@@ -90,6 +92,7 @@ function McpAccessTokens({ userId, canWrite }: { userId: string; canWrite: boole
           </IconButton>
         </Stack>
         <Typography variant="body2">{t('profile.mcp.configEnvHelp')}</Typography>
+        <Typography variant="body2" color="text.secondary">{t('profile.mcp.clientHelp')}</Typography>
         <McpConfig secret={null} onCopy={copy} />
         <Divider />
         {tokens.isError && <Alert severity="error">{tokens.error.message}</Alert>}

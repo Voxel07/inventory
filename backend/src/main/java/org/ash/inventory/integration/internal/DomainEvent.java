@@ -33,6 +33,10 @@ public class DomainEvent extends BaseEntity {
     @Column(name = "actor_id", updatable = false) public UUID actorId;
     /** The signed-in administrator when {@link #actorId} was impersonated. */
     @Column(name = "impersonator_id", updatable = false) public UUID impersonatorId;
+    /** {@code app} or {@code mcp}: the channel the change came in on. */
+    @Column(nullable = false, updatable = false) public String channel;
+    /** The personal MCP access token behind {@link #actorId}, when the change came in through one. */
+    @Column(name = "mcp_token_id", updatable = false) public UUID mcpTokenId;
     @Column(name = "idempotency_key", updatable = false) public UUID idempotencyKey;
     @JdbcTypeCode(SqlTypes.JSON) @Column(name = "trace_context", columnDefinition = "jsonb", nullable = false, updatable = false)
     public Map<String, String> traceContext = new LinkedHashMap<>();
@@ -49,5 +53,10 @@ public class DomainEvent extends BaseEntity {
         if (eventId == null) eventId = UUID.randomUUID();
         if (occurredAt == null) occurredAt = Instant.now();
         if (availableAt == null) availableAt = occurredAt;
+        if (channel == null) {
+            var origin = org.ash.inventory.platform.api.RequestOrigin.current();
+            channel = origin.channel();
+            mcpTokenId = origin.mcpTokenId();
+        }
     }
 }

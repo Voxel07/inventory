@@ -143,6 +143,8 @@ create table domain_event_outbox (
     updated_at bigint not null,
     actor_id uuid,
     impersonator_id uuid,
+    channel varchar(16) not null default 'app' check (channel in ('app','mcp')),
+    mcp_token_id uuid,
     aggregate_id uuid not null,
     event_id uuid not null unique,
     id uuid not null,
@@ -725,6 +727,8 @@ create table stock_transactions (
     related_entity_id uuid,
     source_location_id uuid,
     user_id uuid not null,
+    channel varchar(16) not null default 'app' check (channel in ('app','mcp')),
+    mcp_token_id uuid,
     event_type varchar(255),
     faction varchar(255),
     notes varchar(255),
@@ -1460,6 +1464,7 @@ create table mcp_access_tokens (
  revoked_at bigint
 );
 create index ix_mcp_access_tokens_user on mcp_access_tokens(user_id, created_at);
+alter table stock_transactions add constraint fk_stock_transactions_mcp_token foreign key (mcp_token_id) references mcp_access_tokens(id);
 
 create table handover_evidence (
  id uuid primary key default gen_random_uuid(), created_at bigint not null default (extract(epoch from now()) * 1000)::bigint, updated_at bigint not null default (extract(epoch from now()) * 1000)::bigint,

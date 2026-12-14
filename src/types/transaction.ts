@@ -6,6 +6,9 @@ import type { LotInput } from './operations';
 export interface StockTransaction {
   reversesId?: string;
   reversedBy?: ActorSummary | null;
+  /** Channel the movement was booked through; userId is the acting account (for MCP, the token owner). */
+  channel: 'app' | 'mcp';
+  mcpTokenName?: string | null;
   id: string;
   itemId: string;
   itemName: string;

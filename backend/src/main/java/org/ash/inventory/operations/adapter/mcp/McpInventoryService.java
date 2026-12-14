@@ -44,6 +44,7 @@ public class McpInventoryService {
     @Inject PrivacyProjectionService privacy;
     @Inject CustodyBalanceService custody;
     @Inject MovementReversalService reversals;
+    @Inject org.ash.inventory.platform.api.RequestOrigin origin;
 
     public com.fasterxml.jackson.databind.JsonNode custody(UUID itemId, UUID personId, UUID orderId, Integer page, Integer limit) {
         actors.requireWarehouse(); var bounds = bounds(page, limit);
@@ -101,6 +102,8 @@ public class McpInventoryService {
      * {@code scope} is the access range a personal access token must grant; null for static content.
      */
     public void authenticate(String scope) {
+        // Every MCP tool passes here first: stamp the request so ledger rows and audit events record the channel.
+        origin.mcp(actors.mcpTokenId().orElse(null));
         var actor = actors.current();
         rateLimit.acquire(rateLimit.caller(actor.id.toString()));
         actors.requireReader();

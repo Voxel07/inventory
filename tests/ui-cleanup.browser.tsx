@@ -47,7 +47,7 @@ items[0].hint = 'Charge radios before use. Return them to the labelled storage s
 const assemblies = [fixtureAssembly({ id: 'assembly-1', name: 'Radio kit', description: 'Two radios and a cable', hint: 'Connect before use',
   itemQuantities: { 'item-1': 2, 'item-2': 1 }, eventTypes: ['DE'] })];
 const transaction = (id: string, transactionType: StockTransaction['transactionType'], quantityChanged: number, reason: string, timestamp: number): StockTransaction => ({
-  id, itemId: 'item-1', itemName: 'Radio', transactionType, quantityChanged, userId: 'preview', reason, notes: '', timestamp, created: now, updated: now,
+  id, itemId: 'item-1', itemName: 'Radio', transactionType, quantityChanged, userId: 'preview', channel: 'app', reason, notes: '', timestamp, created: now, updated: now,
 });
 const transactions = [transaction('tx-initial', 'added', 2, 'Initial stock', 1790848800000), transaction('tx-receipt', 'received', 5, 'Goods receipt', now)];
 const counts: Count[] = [{ id: 'count-1', sessionNumber: 'COUNT-PREVIEW', status: 'counting', blindCount: false,

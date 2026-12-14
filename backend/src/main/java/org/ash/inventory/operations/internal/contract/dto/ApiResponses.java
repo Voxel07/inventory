@@ -306,7 +306,10 @@ public final class ApiResponses {
             String reason,
             String notes,
             Instant timestamp,
-            @JsonInclude(JsonInclude.Include.NON_EMPTY) Map<String, Object> expand, UUID reversesId, ActorSummary reversedBy
+            @JsonInclude(JsonInclude.Include.NON_EMPTY) Map<String, Object> expand, UUID reversesId, ActorSummary reversedBy,
+            /** {@code app} or {@code mcp}; userId is the acting account, for MCP the token owner. */
+            String channel,
+            String mcpTokenName
     ) {}
 
     public record OrderLineResponse(

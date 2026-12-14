@@ -53,5 +53,17 @@ public class StockTransaction extends BaseEntity {
     @ManyToOne(fetch=FetchType.LAZY) @JoinColumn(name="reversed_by_id") public UserAccount reversedBy;
     @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.JSON)
     @Column(name="asset_before",columnDefinition="jsonb") public java.util.Map<String,String> assetBefore = new java.util.LinkedHashMap<>();
-    @PrePersist void transactionTimestamp() { if (occurredAt == null) occurredAt = Instant.now(); }
+    /** {@code app} or {@code mcp}: the channel the movement was booked through; {@link #user} is the acting account. */
+    @Column(nullable = false, updatable = false) public String channel;
+    /** The personal access token an MCP client used; null for the app and for interactively signed-in MCP clients. */
+    @Column(name = "mcp_token_id", updatable = false) public UUID mcpTokenId;
+    @ManyToOne(fetch = FetchType.LAZY) @JoinColumn(name = "mcp_token_id", insertable = false, updatable = false) public McpAccessToken mcpToken;
+    @PrePersist void transactionDefaults() {
+        if (occurredAt == null) occurredAt = Instant.now();
+        if (channel == null) {
+            var origin = org.ash.inventory.platform.api.RequestOrigin.current();
+            channel = origin.channel();
+            mcpTokenId = origin.mcpTokenId();
+        }
+    }
 }

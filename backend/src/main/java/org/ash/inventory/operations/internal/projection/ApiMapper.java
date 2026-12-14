@@ -406,7 +406,9 @@ public class ApiMapper {
                 value.reason,
                 value.notes,
                 value.occurredAt,
-                expand, value.reverses == null ? null : value.reverses.id, value.reversedBy == null ? null : actor(value.reversedBy)
+                expand, value.reverses == null ? null : value.reverses.id, value.reversedBy == null ? null : actor(value.reversedBy),
+                value.channel,
+                value.mcpToken == null ? null : value.mcpToken.name
         );
     }
 
