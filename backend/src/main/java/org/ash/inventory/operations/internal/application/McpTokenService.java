@@ -37,7 +37,8 @@ public class McpTokenService {
     /** Bounds write traffic: the last-used time is refreshed at most this often. */
     static final Duration LAST_USED_GRANULARITY = Duration.ofMinutes(5);
     private static final Logger LOG = Logger.getLogger(McpTokenService.class);
-    private static final SecureRandom RANDOM = new SecureRandom();
+    /** Instance field, not static: native images initialize classes at build time and would bake in the seed. */
+    private final SecureRandom random = new SecureRandom();
 
     @Inject EntityManager em;
     @Inject ActorService actors;
@@ -58,9 +59,9 @@ public class McpTokenService {
                 .setParameter("user", owner.id).setParameter("now", Instant.now()).getSingleResult();
         if (active >= MAX_ACTIVE_TOKENS) throw ApiException.conflict("Revoke an access token before creating another (at most " + MAX_ACTIVE_TOKENS + ")");
 
-        byte[] random = new byte[32];
-        RANDOM.nextBytes(random);
-        String secret = SECRET_PREFIX + Base64.getUrlEncoder().withoutPadding().encodeToString(random);
+        byte[] secretBytes = new byte[32];
+        random.nextBytes(secretBytes);
+        String secret = SECRET_PREFIX + Base64.getUrlEncoder().withoutPadding().encodeToString(secretBytes);
         var token = new McpAccessToken();
         token.user = owner;
         token.name = input.name().trim();
