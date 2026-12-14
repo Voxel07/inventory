@@ -18,6 +18,24 @@ quarkus.mcp.server.http.root-path=/mcp
 
 This follows the extension's [HTTP security guidance](https://docs.quarkiverse.io/quarkus-mcp-server/2.0.x/reference-security.html). OIDC must be enabled and configured in production. An MCP session ID does not replace bearer authentication. Development actor headers do not satisfy production HTTP authentication.
 
+### Personal access tokens
+
+Agents that cannot run an OIDC login use a personal access token instead. Users create them on their **Profile** page ("Agent access (MCP)"); the secret (`ashmcp_…`) is shown once and only its SHA-256 hash is stored (`mcp_access_tokens`). Send it like an OIDC token: `Authorization: Bearer ashmcp_…`.
+
+- `McpTokenAuthenticationMechanism` accepts `ashmcp_` bearer values on `/mcp` and `/mcp/*` only and runs before OIDC; every other bearer value and every `/api` request is left to OIDC. A token never authenticates REST calls, so it cannot manage tokens.
+- A token acts as its owner. Deactivating the account, revoking or expiry (1–365 days, chosen at creation) rejects it with 401 on the next request. Removing the IdP access group does not reach tokens; deactivate the account in the app instead. Tokens cannot impersonate or preview roles, and an impersonating administrator cannot create them.
+- Scopes narrow the owner's access per area: `catalog`, `stock` (read only), `locations`, `events`, `orders`, each `:read` or `:write` (write includes read). Read-only accounts can only grant read scopes. Role and resource checks still apply, so `events:write` lets only an inventory admin change events.
+- `McpToolScopes` maps every tool and resource to its scope (an unmapped tool fails closed); `McpInventoryService.authenticate(scope)` enforces it on every call, and `McpScopeFilter` hides out-of-scope tools and resources from discovery. The overview resource and prompts need no scope. OIDC and development sign-ins are not narrowed.
+- Tokens share the owner's rate-limit budget. Management endpoints: `GET/POST /api/auth/me/mcp-tokens`, `DELETE /api/auth/me/mcp-tokens/{id}`; at most 20 active tokens per account.
+
+| Area | Read tools | Write tools |
+|---|---|---|
+| `catalog` | `get_item_details`, `search_items`, `get_assembly_details`, `list_assemblies`, `inventory://categories` | `create_item`, `save_items`, `update_item`, `delete_item`, `create_assembly`, `update_assembly`, `delete_assembly` |
+| `stock` | `get_inventory_positions`, `list_asset_instances`, `check_low_stock_items`, `get_maintenance_alerts`, `get_operational_summary`, `list_custody`, `list_movements` | — |
+| `locations` | `list_storage_locations`, `inventory://locations` | `save_storage_structure` |
+| `events` | `get_event_details`, `list_events` | `create_event`, `update_event`, `delete_event` |
+| `orders` | `get_order_details` | `create_faction_order`, `create_general_order`, `prepare_order`, `transition_order`, `return_order` |
+
 | Capability | Required access |
 |---|---|
 | Shared item and assembly create/update/delete | Inventory admin or warehouse crew; private resource creation/editing follows owner/editor rights through canonical services |
@@ -38,7 +56,7 @@ CORS accepts only configured `CORS_ORIGINS`. The allowed headers include `Author
 Use the backend origin, for example `https://inventory-api.example.com/mcp`, and configure your client's HTTP bearer authorization facility. Send:
 
 ```http
-Authorization: Bearer <OIDC access token>
+Authorization: Bearer <personal access token or OIDC access token>
 Accept: application/json, text/event-stream
 Content-Type: application/json
 ```

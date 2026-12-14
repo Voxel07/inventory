@@ -85,6 +85,7 @@
         "loan_arrangements",
         "maintenance_records",
         "maintenance_schedules",
+        "mcp_access_tokens",
         "media_cleanup_jobs",
         "member_requests",
         "order_history",

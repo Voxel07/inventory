@@ -32,10 +32,14 @@ public class ApiRateLimitFilter implements ContainerRequestFilter {
         this.devAuthEnabled = devAuthEnabled;
     }
 
+    /** CSV imports run as background jobs whose upload and status polling must not exhaust the caller's budget. */
+    private static final String CSV_IMPORTS = "/api/csv-imports";
+
     @Override
     public void filter(ContainerRequestContext request) {
         // Quarkus REST reports the matched path with a leading slash.
-        if (!request.getUriInfo().getPath().startsWith("/api/")) return;
+        String path = request.getUriInfo().getPath();
+        if (!path.startsWith("/api/") || isCsvImport(path)) return;
 
         String caller = caller(request);
         RateLimiter.Result result = budget.tryAcquire(caller);
@@ -48,6 +52,10 @@ public class ApiRateLimitFilter implements ContainerRequestFilter {
                 .type(MediaType.APPLICATION_JSON)
                 .entity(Map.of("error", "API rate limit exceeded", "retryAfterSeconds", retryAfter))
                 .build());
+    }
+
+    private static boolean isCsvImport(String path) {
+        return path.equals(CSV_IMPORTS) || path.startsWith(CSV_IMPORTS + "/");
     }
 
     private String caller(ContainerRequestContext request) {

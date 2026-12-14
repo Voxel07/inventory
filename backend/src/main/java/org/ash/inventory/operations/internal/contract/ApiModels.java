@@ -186,6 +186,11 @@ public final class ApiModels {
             @NotNull @jakarta.validation.constraints.Size(max = 50) List<@NotNull @jakarta.validation.constraints.Pattern(regexp = MOBILE_DESTINATION) String> hidden,
             boolean inboxInProfile) {}
     public static final String MOBILE_DESTINATION = "tasks|scanner|/[a-z0-9/-]{0,63}";
+    /** A personal MCP access token: label, `area:read` / `area:write` scopes and lifetime in days (1–365). */
+    public record McpTokenInput(
+            @NotBlank @InputText(max = 100) String name,
+            @NotEmpty @Size(max = 20) List<@NotBlank @InputText(max = 32) String> scopes,
+            @NotNull @Min(1) @jakarta.validation.constraints.Max(365) Integer expiresInDays) {}
     /** Role and faction memberships (`EVENT:slug`) set by the inventory admin. */
     public record UserAccessInput(@NotNull @jakarta.validation.constraints.Size(min = 1, max = 6) List<@NotBlank @InputText String> roles,
             @NotNull @jakarta.validation.constraints.Size(max = 100) List<@NotBlank @InputText String> factions,

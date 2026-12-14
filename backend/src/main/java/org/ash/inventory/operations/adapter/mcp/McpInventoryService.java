@@ -75,11 +75,15 @@ public class McpInventoryService {
         return privacy.filter(queries.projectAnyOrder(orders.returnItems(id, valid(input))), false).value();
     }
 
-    /** MCP serves organization data only; tenant accounts manage their private items in the app. */
-    public void authenticate() {
+    /**
+     * MCP serves organization data only; tenant accounts manage their private items in the app.
+     * {@code scope} is the access range a personal access token must grant; null for static content.
+     */
+    public void authenticate(String scope) {
         var actor = actors.current();
         rateLimit.acquire(rateLimit.caller(actor.id.toString()));
         actors.requireReader();
+        if (scope != null) actors.requireMcpScope(scope);
     }
 
     @org.ash.inventory.operations.internal.security.PrivateInventoryCommand

@@ -250,7 +250,8 @@ public class InventoryMcpTools {
         return call("get_maintenance_alerts", () -> service.maintenanceAlerts(page, limit));
     }
     private <T> T call(String tool, Supplier<T> action) {
-        try { return telemetry.call("mcp", tool, "service", () -> { service.authenticate(); return action.get(); }); }
+        String scope = McpToolScopes.tool(tool);
+        try { return telemetry.call("mcp", tool, "service", () -> { service.authenticate(scope); return action.get(); }); }
         catch (ApiException exception) {
             // The transactional service has already rolled back before conversion.
             throw new ToolCallException(exception.status + ": " + exception.getMessage());

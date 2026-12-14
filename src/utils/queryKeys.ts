@@ -6,6 +6,7 @@ export const queryKeys = {
   equipmentAvailability: (eventId?: string) => ['items', 'equipment-availability', eventId] as const,
   inbox: (userId?: string) => ['action-inbox', userId] as const,
   notificationSettings: (userId?: string) => ['notification-settings', userId] as const,
+  mcpTokens: (userId?: string) => ['mcp-tokens', userId] as const,
   member: (kind: 'custody' | 'storage' | 'requests', userId?: string) => [`member-${kind}`, userId] as const,
   reportDefinitions: () => ['reports', 'definitions'] as const,
   report: (name: string, filters: object, page: number) => ['reports', name, filters, page] as const,

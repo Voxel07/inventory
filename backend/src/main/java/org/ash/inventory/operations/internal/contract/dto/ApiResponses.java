@@ -48,6 +48,13 @@ public final class ApiResponses {
             @JsonInclude(JsonInclude.Include.NON_NULL) MobileNavigation mobileNavigation
     ) {}
 
+    /** A personal MCP access token; {@code prefix} identifies it, the secret is never returned again. */
+    public record McpTokenResponse(UUID id, String name, String prefix, List<String> scopes,
+            Instant createdAt, Instant expiresAt, Instant lastUsedAt) {}
+
+    /** Creation result: {@code secret} is shown exactly once. */
+    public record McpTokenCreatedResponse(McpTokenResponse token, String secret) {}
+
     /** Attribution outside account administration never discloses contact details or access assignments. */
     public record ActorSummary(UUID id, String name) {}
 

@@ -10,6 +10,7 @@ import { useFactionCatalog } from '../hooks/useFactionCatalog';
 import { factionKeyOf } from '../utils/access';
 import { NotificationSettingsCard } from '../components/shared/NotificationSettingsCard';
 import { InstallAppCard } from '../components/shared/InstallAppCard';
+import { McpAccessTokensCard } from '../components/shared/McpAccessTokensCard';
 import { MobileNavigationCard } from '../components/shared/MobileNavigationCard';
 import { LanguageSelector } from '../components/shared/LanguageSelector';
 import { Button } from '../components/shared/ActionButtons';
@@ -115,6 +116,7 @@ export function Profile() {
       </Paper>
       <MobileNavigationCard />
       <NotificationSettingsCard />
+      <McpAccessTokensCard />
       {isMobile && <Paper variant="outlined" sx={{ mt: 3, p: 2.5 }}>
         <Stack spacing={2}>
           <LanguageSelector />

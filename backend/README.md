@@ -182,7 +182,7 @@ The CI gate checks dependencies, exported records, table ownership and injected 
 
 MCP tools/resources/prompts delegate through the transactional `McpInventoryService` and the existing catalog/query/stock owners. Production `/mcp` and `/mcp/*` require OIDC authentication; manager/planner mutations, item/component visibility, real actor attribution and catalog outbox publication use canonical rules. The [MCP guide](../docs/MCP_SUPPORT.md) documents the shared typed inputs and scoped outputs. Shared MCP service delegation is implemented in source; historical regression evidence and pending production transport/domain acceptance are tracked in the implementation plan.
 
-API throttling defaults to 300 requests per caller per 60-second window and can be configured with `API_RATE_LIMIT_REQUESTS` and `API_RATE_LIMIT_WINDOW_SECONDS`.
+API throttling defaults to 300 requests per caller per 60-second window and can be configured with `API_RATE_LIMIT_REQUESTS` and `API_RATE_LIMIT_WINDOW_SECONDS`. CSV import endpoints (`/api/csv-imports`) are exempt.
 
 ## Item and assembly images
 

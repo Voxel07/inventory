@@ -37,6 +37,15 @@ class ApiRateLimitTest {
         for (int i = 0; i < 5; i++) given().get("/q/health/live").then().statusCode(200);
     }
 
+    @Test
+    void csvImportsAreNotLimited() {
+        String caller = "rate-limit-csv-" + UUID.randomUUID();
+        for (int i = 0; i < 5; i++) request(caller).get("/api/csv-imports").then().statusCode(200);
+        // CSV import calls draw nothing from the caller's budget.
+        for (int i = 0; i < 3; i++) request(caller).get("/api/items").then().statusCode(200);
+        request(caller).get("/api/items").then().statusCode(429);
+    }
+
     private static io.restassured.specification.RequestSpecification request(String actor) {
         return given().contentType(ContentType.JSON).header("X-Actor-Id", actor).header("X-Actor-Role", "admin");
     }

@@ -1446,6 +1446,21 @@ create table revoked_sessions (
 );
 create index ix_revoked_sessions_expiry on revoked_sessions(expires_at);
 
+-- Personal MCP access tokens. Only the SHA-256 of the secret is stored; the secret is shown once at creation.
+-- Scopes are 'area:read' / 'area:write' strings; the account's own role checks still apply to every call.
+create table mcp_access_tokens (
+ id uuid primary key, created_at bigint not null, updated_at bigint not null,
+ user_id uuid not null references app_users(id),
+ name varchar(100) not null,
+ token_hash varchar(64) not null unique,
+ token_prefix varchar(16) not null,
+ scopes jsonb not null check (jsonb_typeof(scopes) = 'array' and jsonb_array_length(scopes) > 0),
+ expires_at bigint not null,
+ last_used_at bigint,
+ revoked_at bigint
+);
+create index ix_mcp_access_tokens_user on mcp_access_tokens(user_id, created_at);
+
 create table handover_evidence (
  id uuid primary key default gen_random_uuid(), created_at bigint not null default (extract(epoch from now()) * 1000)::bigint, updated_at bigint not null default (extract(epoch from now()) * 1000)::bigint,
  handover_id uuid not null references custody_handovers(id), recorded_by_id uuid not null references app_users(id),

@@ -113,6 +113,18 @@ public class ActorService {
         Set<DomainEnums.UserRole> headerRoles = null;
         Set<String> headerFactions = null;
 
+        if (identity != null && !identity.isAnonymous() && identity.getPrincipal() instanceof McpTokenPrincipal token) {
+            // The account was resolved and checked during authentication; tokens never impersonate or preview roles.
+            if (header(IMPERSONATE_HEADER, null) != null || header(PREVIEW_ROLE_HEADER, null) != null)
+                throw ApiException.forbidden("Access tokens cannot impersonate accounts or preview roles");
+            cached = users.find(token.userId());
+            if (cached == null || !cached.active) {
+                cached = null;
+                throw new ApiException(401, "Access token account is unavailable");
+            }
+            authenticated = cached;
+            return cached;
+        }
         if (identity != null && !identity.isAnonymous() && identity.getPrincipal() instanceof JsonWebToken token) {
             issuer = token.getIssuer();
             subject = token.getSubject();
@@ -175,6 +187,19 @@ public class ActorService {
             cached = impersonate(authenticated, target);
         }
         return cached;
+    }
+
+    /** Scopes of the personal MCP access token behind this request; empty for interactive sign-ins, which are not narrowed. */
+    public java.util.Optional<Set<String>> mcpTokenScopes() {
+        return identity != null && !identity.isAnonymous() && identity.getPrincipal() instanceof McpTokenPrincipal token
+                ? java.util.Optional.of(token.scopes()) : java.util.Optional.empty();
+    }
+
+    /** Rejects the call when an access token's scopes do not cover {@code scope}; interactive sign-ins pass. */
+    public void requireMcpScope(String scope) {
+        var granted = mcpTokenScopes();
+        if (granted.isPresent() && !McpScopes.allows(granted.get(), scope))
+            throw ApiException.forbidden("This access token does not grant " + scope);
     }
 
     /** The signed-in account, which differs from {@link #current()} only while an administrator impersonates. */

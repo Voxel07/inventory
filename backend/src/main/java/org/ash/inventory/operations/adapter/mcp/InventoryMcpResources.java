@@ -18,7 +18,7 @@ public class InventoryMcpResources {
     @Resource(uri = "inventory://system/overview", name = "System Overview", description = "High-level overview and schema metadata of the ASH Inventory system")
     @Transactional
     public TextResourceContents systemOverview() {
-        service.authenticate();
+        service.authenticate(null);
         String info = """
                 # ASH Inventory Management System
                 - Purpose: Event-driven inventory management for Airsoft events and operations.
@@ -35,7 +35,7 @@ public class InventoryMcpResources {
     @Resource(uri = "inventory://locations", name = "Storage Locations", description = "Current list of active storage locations (locations, sections, storage places)")
     @Transactional
     public TextResourceContents locations() throws Exception {
-        service.authenticate();
+        service.authenticate(McpToolScopes.resource("inventory://locations"));
         var data = service.locationResource();
         return TextResourceContents.create("inventory://locations", mapper.writerWithDefaultPrettyPrinter().writeValueAsString(data));
     }
@@ -43,7 +43,7 @@ public class InventoryMcpResources {
     @Resource(uri = "inventory://categories", name = "Catalog Categories", description = "Distinct item categories in the inventory catalog")
     @Transactional
     public TextResourceContents categories() throws Exception {
-        service.authenticate();
+        service.authenticate(McpToolScopes.resource("inventory://categories"));
         var categories = service.categories();
         return TextResourceContents.create("inventory://categories", mapper.writerWithDefaultPrettyPrinter().writeValueAsString(categories));
     }
