@@ -19,11 +19,13 @@ final class McpToolScopes {
             "inventory://categories", McpScopes.read(Area.catalog));
 
     static {
-        read(Area.catalog, "get_item_details", "search_items", "get_assembly_details", "list_assemblies");
-        write(Area.catalog, "create_item", "save_items", "update_item", "delete_item",
-                "create_assembly", "update_assembly", "delete_assembly");
+        read(Area.catalog, "get_item_details", "search_items");
+        write(Area.catalog, "create_item", "save_items", "update_item", "delete_item");
+        read(Area.assemblies, "get_assembly_details", "list_assemblies");
+        write(Area.assemblies, "create_assembly", "update_assembly", "delete_assembly");
         read(Area.stock, "get_inventory_positions", "list_asset_instances", "check_low_stock_items",
                 "get_maintenance_alerts", "get_operational_summary", "list_custody", "list_movements");
+        write(Area.stock, "record_stock_movement", "record_stock_movements", "reverse_stock_movement");
         read(Area.locations, "list_storage_locations");
         write(Area.locations, "save_storage_structure");
         read(Area.events, "get_event_details", "list_events");

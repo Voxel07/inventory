@@ -16,18 +16,17 @@ public final class McpScopes {
     private McpScopes() {}
 
     public enum Area {
-        /** Items and kits (assemblies), including categories. */
-        catalog(true),
-        /** Stock positions, assets, custody, movements, alerts and the summary; there are no MCP stock writes. */
-        stock(false),
+        /** Items, including categories. */
+        catalog,
+        /** Kits (assemblies) and their composition. */
+        assemblies,
+        /** Stock positions, assets, custody, movements, alerts and the summary; writes book and reverse stock movements. */
+        stock,
         /** Storage locations, sections and storage places. */
-        locations(true),
-        events(true),
+        locations,
+        events,
         /** Faction and general orders, including preparation, transitions and returns. */
-        orders(true);
-
-        public final boolean writable;
-        Area(boolean writable) { this.writable = writable; }
+        orders
     }
 
     public static final String READ = "read";
@@ -48,7 +47,6 @@ public final class McpScopes {
             if (area == null || !(READ.equals(parts[1]) || WRITE.equals(parts[1])))
                 throw ApiException.badRequest("Unknown access range: " + value);
             if (WRITE.equals(parts[1])) {
-                if (!area.writable) throw ApiException.badRequest("Access range " + area + " is read-only");
                 if (!writesAllowed) throw ApiException.forbidden("Read-only accounts can only grant read access");
                 writes.add(area);
             } else reads.add(area);

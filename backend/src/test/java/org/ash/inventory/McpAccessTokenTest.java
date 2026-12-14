@@ -51,10 +51,9 @@ class McpAccessTokenTest {
     }
 
     @Test
-    void invalidInputAndReadOnlyWritesAreRejected() {
+    void invalidInputIsRejected() {
         String actor = actor();
         create(actor, "warehouse_crew", "Bad", List.of("users:read"), 30).statusCode(400);
-        create(actor, "warehouse_crew", "Bad", List.of("stock:write"), 30).statusCode(400);
         create(actor, "warehouse_crew", "Bad", List.of(), 30).statusCode(400);
         create(actor, "warehouse_crew", "Bad", List.of("catalog:read"), 366).statusCode(400);
         create(actor, "warehouse_crew", " ", List.of("catalog:read"), 30).statusCode(400);
@@ -69,7 +68,7 @@ class McpAccessTokenTest {
     @Test
     void scopesNarrowDiscoveryAndCalls() throws Exception {
         String actor = actor();
-        String secret = secret(actor, "warehouse_crew", List.of("catalog:read", "stock:read"));
+        String secret = secret(actor, "warehouse_crew", List.of("catalog:read", "assemblies:read", "stock:read"));
         String session = session(secret);
 
         var tools = names(rpc(session, secret, "tools/list", Map.of()).path("result").path("tools"), "name");

@@ -13,15 +13,15 @@ class McpScopesTest {
     void normalizeKeepsTheHighestLevelPerAreaInAreaOrder() {
         assertEquals(List.of("catalog:write", "stock:read", "orders:read"),
                 McpScopes.normalize(List.of("orders:read", "catalog:read", " CATALOG:write ", "stock:read", "orders:read"), true));
+        assertEquals(List.of("assemblies:read", "stock:write"), McpScopes.normalize(List.of("stock:write", "assemblies:read"), true));
     }
 
     @Test
-    void normalizeRejectsUnknownEmptyAndReadOnlyAreaWrites() {
+    void normalizeRejectsUnknownAndEmptyRanges() {
         assertEquals(400, assertThrows(ApiException.class, () -> McpScopes.normalize(List.of(), true)).status);
         assertEquals(400, assertThrows(ApiException.class, () -> McpScopes.normalize(List.of("users:read"), true)).status);
         assertEquals(400, assertThrows(ApiException.class, () -> McpScopes.normalize(List.of("catalog:admin"), true)).status);
         assertEquals(400, assertThrows(ApiException.class, () -> McpScopes.normalize(List.of("catalog"), true)).status);
-        assertEquals(400, assertThrows(ApiException.class, () -> McpScopes.normalize(List.of("stock:write"), true)).status);
     }
 
     @Test

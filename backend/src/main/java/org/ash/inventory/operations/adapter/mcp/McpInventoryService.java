@@ -6,6 +6,7 @@ import org.ash.inventory.operations.internal.application.CustodyBalanceService;
 import org.ash.inventory.operations.internal.application.EquipmentPolicy;
 import org.ash.inventory.operations.internal.application.InventoryOperationsService;
 import org.ash.inventory.operations.internal.application.MaintenancePolicy;
+import org.ash.inventory.operations.internal.application.MovementReversalService;
 import org.ash.inventory.operations.internal.application.OrderService;
 import org.ash.inventory.operations.internal.application.PositionService;
 import org.ash.inventory.operations.internal.application.PrivacyProjectionService;
@@ -42,6 +43,7 @@ public class McpInventoryService {
     @Inject OrderService orders;
     @Inject PrivacyProjectionService privacy;
     @Inject CustodyBalanceService custody;
+    @Inject MovementReversalService reversals;
 
     public com.fasterxml.jackson.databind.JsonNode custody(UUID itemId, UUID personId, UUID orderId, Integer page, Integer limit) {
         actors.requireWarehouse(); var bounds = bounds(page, limit);
@@ -56,6 +58,25 @@ public class McpInventoryService {
     public com.fasterxml.jackson.databind.JsonNode movements(UUID itemId, UUID assetId, UUID personId, String type, Integer page, Integer limit) {
         var bounds = bounds(page, limit);
         return privacy.filter(queries.transactions(itemId, assetId, personId, null, type, null, null, null, bounds.offset() / bounds.limit(), bounds.limit()), false).value();
+    }
+
+    /** The REST stock command: the service authorizes the item and routes checkouts through the takeout rules. */
+    public com.fasterxml.jackson.databind.JsonNode recordStockMovement(ApiModels.TransactionInput input) {
+        return privacy.filter(mapper.transaction(inventory.transact(valid(input))), false).value();
+    }
+
+    /** All or nothing, like the REST batch: any rejected movement rolls back the others. */
+    public com.fasterxml.jackson.databind.JsonNode recordStockMovements(List<ApiModels.TransactionInput> inputs) {
+        if (inputs == null || inputs.isEmpty() || inputs.size() > 100) throw ApiException.badRequest("Provide 1 to 100 movements");
+        for (int index = 0; index < inputs.size(); index++) {
+            try { valid(inputs.get(index)); }
+            catch (ApiException invalid) { throw ApiException.badRequest("movements[" + index + "]: " + invalid.getMessage()); }
+        }
+        return privacy.filter(inventory.transactBatch(inputs).stream().map(mapper::transaction).toList(), false).value();
+    }
+
+    public com.fasterxml.jackson.databind.JsonNode reverseStockMovement(UUID id, MovementReversalService.Input input) {
+        return privacy.filter(mapper.transaction(reversals.reverse(id, valid(input))), false).value();
     }
 
     public com.fasterxml.jackson.databind.JsonNode order(UUID id) { return privacy.filter(queries.orderDetail(id), true).value(); }

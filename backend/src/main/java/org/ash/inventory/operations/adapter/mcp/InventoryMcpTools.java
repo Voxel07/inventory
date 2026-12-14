@@ -33,6 +33,29 @@ public class InventoryMcpTools {
             @ToolArg(description="Zero-based page", required=false) Integer page, @ToolArg(description="1–100 rows", required=false) Integer limit) {
         return call("list_movements", () -> service.movements(itemId, assetId, personId, type, page, limit));
     }
+    private static final String MOVEMENT_INPUT = "TransactionInput: itemId, transactionType (added or adjusted add stock; checkout takes it out; checkin brings checked-out stock back) and quantityChanged >= 1 required. "
+            + "Optional locationId (destination, or source for checkout), lotId or newLot {lotNumber, expiryDate} for lot-tracked items (newLot only when adding), assetInstanceId for serialized items, "
+            + "userId (default caller), eventOccurrenceId, reason, notes, occurredAt (epoch milliseconds, not in the future) and idempotencyKey (UUID; a repeat returns the first result)";
+
+    @Blocking @Tool(description = "Book one direct stock movement using the REST TransactionInput contract: add or adjust stock, check out or check in. Requires edit rights on the item (checkout: takeout rights); checkouts respect availability, reservations and maintenance holds. Consumables are consumed on checkout. Other movement types belong to their workflows (orders, transfers, counts).")
+    public com.fasterxml.jackson.databind.JsonNode record_stock_movement(
+            @ToolArg(description = MOVEMENT_INPUT, required = true) ApiModels.TransactionInput input) {
+        return call("record_stock_movement", () -> service.recordStockMovement(input));
+    }
+
+    @Blocking @Tool(description = "Book up to 100 direct stock movements in one transaction with record_stock_movement semantics. All or nothing: an error names the failing entry index when input validation fails.")
+    public com.fasterxml.jackson.databind.JsonNode record_stock_movements(
+            @ToolArg(description = "Array of 1–100 movements; each is a " + MOVEMENT_INPUT, required = true) List<ApiModels.TransactionInput> movements) {
+        return call("record_stock_movements", () -> service.recordStockMovements(movements));
+    }
+
+    @Blocking @Tool(description = "Reverse a direct stock movement (added, adjusted, checkout, checkin) with a compensating movement; history is kept. Only the item's latest movement can be reversed (reverse later ones first); order, transfer and damage movements use their own workflows. Inventory admin access required.")
+    public com.fasterxml.jackson.databind.JsonNode reverse_stock_movement(
+            @ToolArg(description = "Movement UUID, as returned by list_movements or record_stock_movement", required = true) UUID movementId,
+            @ToolArg(description = "Reversal: commandId (UUID idempotency key) and reason required", required = true) org.ash.inventory.operations.internal.application.MovementReversalService.Input input) {
+        return call("reverse_stock_movement", () -> service.reverseStockMovement(movementId, input));
+    }
+
     @Inject McpInventoryService service;
     @Inject InventoryTelemetry telemetry;
 
@@ -102,7 +125,7 @@ public class InventoryMcpTools {
     }
 
     @Blocking
-    @Tool(description = "Replace item metadata using the REST ItemInput contract. Requires warehouse access for organization items or edit rights for private items. Name/category are required; private ownership stays unchanged. Owner/admin may change publicUse. Omit amount: stock changes require a stock command.")
+    @Tool(description = "Replace item metadata using the REST ItemInput contract. Requires warehouse access for organization items or edit rights for private items. Name/category are required; private ownership stays unchanged. Owner/admin may change publicUse. Omit amount: book stock changes with record_stock_movement.")
     public ApiResponses.ItemResponse update_item(
             @ToolArg(description = "Item UUID", required = true) UUID itemId,
             @ToolArg(description = "Complete ItemInput metadata, with REST update semantics", required = true) ApiModels.ItemInput input) {

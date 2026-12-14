@@ -16,12 +16,13 @@ import { useT, type TranslationKey } from '../../utils/naming';
 import { queryKeys } from '../../utils/queryKeys';
 import { formatDate, formatDateTime } from '../../utils/dateFormat';
 import {
-  MCP_AREAS, MCP_ENDPOINT, MCP_WRITABLE_AREAS, createMcpToken, listMcpTokens, revokeMcpToken,
-  type McpAccessLevel, type McpArea, type McpToken,
+  MCP_AREAS, MCP_CONFIG_FORMATS, MCP_ENDPOINT, createMcpToken, listMcpTokens, mcpClientConfig, revokeMcpToken,
+  type McpAccessLevel, type McpArea, type McpConfigFormat, type McpToken,
 } from '../../services/mcpTokenService';
 
 const AREA_KEYS: Record<McpArea, TranslationKey> = {
   catalog: 'profile.mcp.areas.catalog',
+  assemblies: 'profile.mcp.areas.assemblies',
   stock: 'profile.mcp.areas.stock',
   locations: 'profile.mcp.areas.locations',
   events: 'profile.mcp.areas.events',
@@ -29,13 +30,18 @@ const AREA_KEYS: Record<McpArea, TranslationKey> = {
 };
 const AREA_HELP_KEYS: Record<McpArea, TranslationKey> = {
   catalog: 'profile.mcp.areaHelp.catalog',
+  assemblies: 'profile.mcp.areaHelp.assemblies',
   stock: 'profile.mcp.areaHelp.stock',
   locations: 'profile.mcp.areaHelp.locations',
   events: 'profile.mcp.areaHelp.events',
   orders: 'profile.mcp.areaHelp.orders',
 };
 const LIFETIMES = [30, 90, 180, 365] as const;
-const NO_ACCESS: Record<McpArea, McpAccessLevel> = { catalog: 'none', stock: 'none', locations: 'none', events: 'none', orders: 'none' };
+const FORMAT_KEYS: Record<McpConfigFormat, TranslationKey> = {
+  json: 'profile.mcp.formats.json',
+  cli: 'profile.mcp.formats.cli',
+};
+const NO_ACCESS = Object.fromEntries(MCP_AREAS.map((area) => [area, 'none'])) as Record<McpArea, McpAccessLevel>;
 
 /** Personal access tokens that let AI agents use the MCP server as this account, limited to chosen areas. */
 export function McpAccessTokensCard() {
@@ -83,6 +89,8 @@ function McpAccessTokens({ userId, canWrite }: { userId: string; canWrite: boole
             <ContentCopyIcon />
           </IconButton>
         </Stack>
+        <Typography variant="body2">{t('profile.mcp.configEnvHelp')}</Typography>
+        <McpConfig secret={null} onCopy={copy} />
         <Divider />
         {tokens.isError && <Alert severity="error">{tokens.error.message}</Alert>}
         {tokens.data?.length === 0 && <Typography color="text.secondary">{t('profile.mcp.none')}</Typography>}
@@ -144,7 +152,7 @@ function TokenRow({ token, onRevoke }: { token: McpToken; onRevoke: () => void }
 function CreateTokenDialog({ canWrite, onClose, onCreated }: { canWrite: boolean; onClose: () => void; onCreated: (secret: string) => void }) {
   const t = useT();
   const [name, setName] = useState('');
-  const [access, setAccess] = useState<Record<McpArea, McpAccessLevel>>({ ...NO_ACCESS, catalog: 'read', stock: 'read' });
+  const [access, setAccess] = useState<Record<McpArea, McpAccessLevel>>({ ...NO_ACCESS, catalog: 'read', assemblies: 'read', stock: 'read' });
   const [lifetime, setLifetime] = useState<number>(90);
   const scopes = MCP_AREAS.filter((area) => access[area] !== 'none').map((area) => `${area}:${access[area]}`);
   const create = useMutation({
@@ -163,24 +171,21 @@ function CreateTokenDialog({ canWrite, onClose, onCreated }: { canWrite: boolean
             onChange={(event) => setName(event.target.value)} />
           <Typography variant="subtitle2">{t('profile.mcp.access')}</Typography>
           {!canWrite && <Alert severity="info">{t('profile.mcp.readOnlyAccount')}</Alert>}
-          {MCP_AREAS.map((area) => {
-            const writable = canWrite && MCP_WRITABLE_AREAS.has(area);
-            return (
-              <Box key={area} sx={{ display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap' }}>
-                <Box sx={{ flex: '1 1 220px', minWidth: 0 }}>
-                  <Typography>{t(AREA_KEYS[area])}</Typography>
-                  <Typography variant="body2" color="text.secondary">{t(AREA_HELP_KEYS[area])}</Typography>
-                </Box>
-                <ToggleButtonGroup size="small" exclusive value={access[area]} disabled={create.isPending}
-                  aria-label={t('profile.mcp.accessFor', { area: t(AREA_KEYS[area]) })}
-                  onChange={(_, level: McpAccessLevel | null) => { if (level) setAccess((current) => ({ ...current, [area]: level })); }}>
-                  <ToggleButton title={t('profile.mcp.noAccess')} value="none">{t('profile.mcp.noAccess')}</ToggleButton>
-                  <ToggleButton title={t('profile.mcp.read')} value="read">{t('profile.mcp.read')}</ToggleButton>
-                  {writable && <ToggleButton title={t('profile.mcp.writeHelp')} value="write">{t('profile.mcp.write')}</ToggleButton>}
-                </ToggleButtonGroup>
+          {MCP_AREAS.map((area) => (
+            <Box key={area} sx={{ display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap' }}>
+              <Box sx={{ flex: '1 1 220px', minWidth: 0 }}>
+                <Typography>{t(AREA_KEYS[area])}</Typography>
+                <Typography variant="body2" color="text.secondary">{t(AREA_HELP_KEYS[area])}</Typography>
               </Box>
-            );
-          })}
+              <ToggleButtonGroup size="small" exclusive value={access[area]} disabled={create.isPending}
+                aria-label={t('profile.mcp.accessFor', { area: t(AREA_KEYS[area]) })}
+                onChange={(_, level: McpAccessLevel | null) => { if (level) setAccess((current) => ({ ...current, [area]: level })); }}>
+                <ToggleButton title={t('profile.mcp.noAccess')} value="none">{t('profile.mcp.noAccess')}</ToggleButton>
+                <ToggleButton title={t('profile.mcp.read')} value="read">{t('profile.mcp.read')}</ToggleButton>
+                {canWrite && <ToggleButton title={t('profile.mcp.writeHelp')} value="write">{t('profile.mcp.write')}</ToggleButton>}
+              </ToggleButtonGroup>
+            </Box>
+          ))}
           <Typography variant="body2" color="text.secondary">{t('profile.mcp.roleStillApplies')}</Typography>
           <TextField select size="small" label={t('profile.mcp.lifetime')} value={lifetime} disabled={create.isPending}
             onChange={(event) => setLifetime(Number(event.target.value))}>
@@ -202,9 +207,6 @@ function CreateTokenDialog({ canWrite, onClose, onCreated }: { canWrite: boolean
 
 function CreatedTokenDialog({ secret, onCopy, onClose }: { secret: string; onCopy: (value: string) => Promise<void>; onClose: () => void }) {
   const t = useT();
-  const config = JSON.stringify({
-    mcpServers: { 'ash-inventory': { type: 'http', url: MCP_ENDPOINT, headers: { Authorization: 'Bearer ${ASH_INVENTORY_MCP_TOKEN}' } } },
-  }, null, 2);
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="sm">
       <DialogTitle>{t('profile.mcp.createdTitle')}</DialogTitle>
@@ -220,16 +222,37 @@ function CreatedTokenDialog({ secret, onCopy, onClose }: { secret: string; onCop
             </IconButton>
           </Stack>
           <Typography variant="body2">{t('profile.mcp.configHelp')}</Typography>
-          <Box component="pre" sx={{ m: 0, p: 1.5, bgcolor: 'action.hover', borderRadius: 1, overflowX: 'auto', fontSize: 13 }}>{config}</Box>
-          <Button title={t('profile.mcp.copyConfig')} variant="outlined" startIcon={<ContentCopyIcon />} sx={{ alignSelf: 'flex-start' }}
-            onClick={() => void onCopy(config)}>
-            {t('profile.mcp.copyConfig')}
-          </Button>
+          <McpConfig secret={secret} onCopy={onCopy} />
         </Stack>
       </DialogContent>
       <DialogActions>
         <Button title={t('common.close')} variant="contained" onClick={onClose}>{t('common.close')}</Button>
       </DialogActions>
     </Dialog>
+  );
+}
+
+/** The complete client settings in a chosen format, ready to copy; without a secret the token comes from the environment. */
+function McpConfig({ secret, onCopy }: { secret: string | null; onCopy: (value: string) => Promise<void> }) {
+  const t = useT();
+  const [format, setFormat] = useState<McpConfigFormat>('json');
+  const config = mcpClientConfig(format, secret);
+  return (
+    <Stack spacing={1}>
+      <ToggleButtonGroup size="small" exclusive value={format} aria-label={t('profile.mcp.configFormat')}
+        onChange={(_, value: McpConfigFormat | null) => { if (value) setFormat(value); }}>
+        {MCP_CONFIG_FORMATS.map((value) => (
+          <ToggleButton key={value} title={t(FORMAT_KEYS[value])} value={value}>{t(FORMAT_KEYS[value])}</ToggleButton>
+        ))}
+      </ToggleButtonGroup>
+      <Box sx={{ position: 'relative' }}>
+        <Box component="pre" sx={{ m: 0, p: 1.5, pr: 6, bgcolor: 'action.hover', borderRadius: 1, overflowX: 'auto', fontSize: 13,
+          whiteSpace: format === 'cli' ? 'pre-wrap' : 'pre', overflowWrap: 'anywhere' }}>{config}</Box>
+        <IconButton title={t('profile.mcp.copyConfig')} aria-label={t('profile.mcp.copyConfig')} size="small"
+          sx={{ position: 'absolute', top: 6, right: 6 }} onClick={() => void onCopy(config)}>
+          <ContentCopyIcon fontSize="small" />
+        </IconButton>
+      </Box>
+    </Stack>
   );
 }
