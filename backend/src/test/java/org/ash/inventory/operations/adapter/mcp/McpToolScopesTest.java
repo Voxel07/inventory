@@ -14,7 +14,7 @@ class McpToolScopesTest {
     void everyToolHasAnAccessRange() {
         var tools = Arrays.stream(InventoryMcpTools.class.getDeclaredMethods())
                 .filter(method -> method.isAnnotationPresent(Tool.class)).toList();
-        assertEquals(34, tools.size(), "Update McpToolScopes and the MCP documentation when tools change");
+        assertEquals(35, tools.size(), "Update McpToolScopes and the MCP documentation when tools change");
         for (var method : tools) {
             String name = method.getAnnotation(Tool.class).name();
             assertDoesNotThrow(() -> McpToolScopes.tool(name.isEmpty() || Tool.ELEMENT_NAME.equals(name) ? method.getName() : name), method.getName());

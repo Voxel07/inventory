@@ -19,7 +19,8 @@ public class PrivacyResponseFilter implements ContainerResponseFilter {
                 || response.getEntity() == null || response.getMediaType() == null
                 || !response.getMediaType().isCompatible(jakarta.ws.rs.core.MediaType.APPLICATION_JSON_TYPE)) return;
         // Access policy DTOs contain grant principal IDs, not operational resource evidence.
-        if (path.startsWith("api/access/") || path.startsWith("api/auth/")) {
+        // Upload receipts carry no resource references and have no signed-in actor to project for.
+        if (path.startsWith("api/access/") || path.startsWith("api/auth/") || path.startsWith("api/media-uploads/")) {
             response.getHeaders().putSingle("Cache-Control", "private, no-store"); return;
         }
         try {

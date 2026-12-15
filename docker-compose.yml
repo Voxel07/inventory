@@ -65,6 +65,8 @@ services:
       INVENTORY_NOTIFICATION_NTFY_USERS_TOPIC: ${INVENTORY_NOTIFICATION_NTFY_USERS_TOPIC:-inventory-users}
       INVENTORY_NOTIFICATION_NTFY_TOPICS_INTERVAL: ${INVENTORY_NOTIFICATION_NTFY_TOPICS_INTERVAL:-60s}
       INVENTORY_PUBLIC_URL: ${INVENTORY_PUBLIC_URL:-http://localhost:5173}
+      # Same API base as the frontend; MCP image upload URLs start with it.
+      VITE_API_URL: ${VITE_API_URL:-http://localhost:8080}
       OIDC_ENABLED: ${OIDC_ENABLED:-true}
       OIDC_AUTH_SERVER_URL: ${OIDC_AUTH_SERVER_URL:-http://localhost:9000/application/o/inventory/}
       # A single public Authentik client mirrors the working WRW setup. The

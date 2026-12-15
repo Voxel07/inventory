@@ -27,6 +27,8 @@ public final class InventoryMcpDtos {
 
     public record DeleteResultDto(boolean success, String entityType, UUID id, String message) {}
 
-    /** An image sent inline with an item command; the type is sniffed from the bytes, never taken from the name. */
-    public record ImageUpload(String fileName, String contentBase64) {}
+    public record ImageUploadRequest(String fileName, String contentType) {}
+
+    /** A single-use upload grant: PUT the raw image bytes to uploadUrl before expiresAt, then attach mediaKey. */
+    public record ImageUploadGrantDto(String mediaKey, String uploadUrl, String method, long maxBytes, long expiresAt) {}
 }

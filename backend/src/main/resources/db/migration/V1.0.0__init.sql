@@ -1219,10 +1219,20 @@ alter table orders add column pickup_assignments jsonb not null default '{}';
 create table inventory_media_objects (
     purge_lease_until bigint,
     purge_lease uuid,
+    -- MCP upload grants: AWAITING holds the hash of the single-use URL secret until the bytes arrive; RECEIVING
+    -- means the secret was spent and the bytes are being stored. Both are staged and unusable until complete.
+    upload_state varchar(16),
+    upload_token_hash varchar(64) unique,
+    upload_expires_at bigint,
     id uuid primary key, created_at bigint not null, updated_at bigint not null,
     object_key varchar(1024) not null unique, uploader_id uuid not null references app_users(id),
     resource_type varchar(255), resource_id uuid,
-    check ((resource_type is null) = (resource_id is null))
+    check ((resource_type is null) = (resource_id is null)),
+    check (upload_state is null or upload_state in ('AWAITING', 'RECEIVING')),
+    check ((upload_state is null) = (upload_expires_at is null)),
+    check (upload_state is distinct from 'AWAITING' or upload_token_hash is not null),
+    check (upload_token_hash is null or upload_state = 'AWAITING'),
+    check (upload_state is null or resource_type is null)
 );
 -- Upload quota and abandoned-upload purge read only staged (unattached) objects.
 create index ix_media_staged on inventory_media_objects (uploader_id, created_at) where resource_type is null;

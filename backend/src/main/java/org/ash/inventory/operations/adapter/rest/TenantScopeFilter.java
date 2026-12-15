@@ -38,6 +38,8 @@ public class TenantScopeFilter implements ContainerRequestFilter {
         String raw = request.getUriInfo().getPath();
         String path = raw.startsWith("/") ? raw.substring(1) : raw;
         if (!path.startsWith("api/") || path.startsWith("api/auth/")) return;
+        // Upload grants are spent with their own secret and have no signed-in actor (see MediaUploadResource).
+        if (matches(path, "api/media-uploads")) return;
         if (ActorService.seesOrganization(actors.current())) return;
         if (TENANT_PATHS.stream().anyMatch(prefix -> matches(path, prefix))) return;
         // SyncService independently allow-lists tenant actions before dispatch/replay.

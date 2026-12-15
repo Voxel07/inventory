@@ -13,4 +13,9 @@ public class InventoryMediaObject extends BaseEntity {
     @Column(name = "purge_lease_until") public java.time.Instant purgeLeaseUntil;
     @Column(name = "resource_type") public String resourceType;
     @Column(name = "resource_id") public UUID resourceId;
+    /** Null for ordinary uploads; AWAITING or RECEIVING for MCP upload grants. */
+    @Column(name = "upload_state", length = 16) public String uploadState;
+    /** SHA-256 of the grant's URL secret while AWAITING; the secret itself is never stored. */
+    @Column(name = "upload_token_hash", length = 64, unique = true) public String uploadTokenHash;
+    @Column(name = "upload_expires_at") public Long uploadExpiresAt;
 }

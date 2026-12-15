@@ -80,7 +80,7 @@ Faction and general orders share `orders` (`kind=faction/general`), relational `
 | `inventory_access_group_members` | Composite `(group_id, user_id)` PK; group/user FKs |
 | `inventory_access_grants` | Policy plus user **or** group; `can_edit`; XOR grantee check; unique grant per policy/grantee |
 | `inventory_access_links` | Materialized grant inheritance: policy FK and ancestor policy FK (cascade), unique pair, ancestor index. A private item links to the policies of its private home location and that location's private ancestors; a private location to its private ancestors |
-| `inventory_media_objects` | Unique object key; uploader FK; optional resource type/ID pair; both absent means staged |
+| `inventory_media_objects` | Unique object key; uploader FK; optional resource type/ID pair; both absent means staged. MCP upload grants add `upload_state` (`AWAITING`/`RECEIVING`), a unique `upload_token_hash` and `upload_expires_at`; a grant is staged until its bytes are stored |
 
 Items, locations and assemblies each have a unique nullable `access_policy_id`. A policy establishes private access and account ownership; it is the only item visibility rule (the former `visibility_scope` and assigned user/group columns were removed). Display `owner_name`, keeper, location keeper and current custodian are different roles. Grants flow down private location trees through `inventory_access_links` (shares and owner of a building apply to what is stored in it); they do not disclose private components, nor an item's private location (a location needs its own share).
 

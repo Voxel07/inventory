@@ -23,6 +23,7 @@ public class InventoryMediaService {
     @Inject org.ash.inventory.operations.internal.persistence.CatalogOrm catalogFacts;
     @Inject InventoryAccessService accessViews;
     @Inject PrivacyProjectionService privacy;
+    @Inject MediaCleanupService cleanup;
     @org.eclipse.microprofile.config.inject.ConfigProperty(name = "inventory.media.max-staged-per-user", defaultValue = "50")
     int maxStagedPerUser;
 
@@ -46,10 +47,48 @@ public class InventoryMediaService {
     public void forgetStaged(String key) { orm.deleteStagedRecord(key); }
     /** Drops the registry row of an object that is deleted with the current transaction. */
     public void forget(String key) { orm.deleteRecord(key); }
+
+    /** Registers an MCP upload grant for the caller: quota-checked, and the bytes are accepted once, until expiry. */
+    public void requestUpload(String key, String tokenHash, long expiresAt) {
+        var uploader = actors.current();
+        orm.deleteExpiredGrants(uploader, System.currentTimeMillis());
+        requireUploadQuota();
+        var value = new InventoryMediaObject();
+        value.objectKey = key; value.uploader = uploader; value.uploadState = "AWAITING";
+        value.uploadTokenHash = tokenHash; value.uploadExpiresAt = expiresAt;
+        orm.persist(value);
+    }
+
+    /** Spends the grant's secret. Returns the reserved key; a second use, or an expired grant, finds nothing. */
+    public String beginUpload(String tokenHash, long now) {
+        var value = orm.byUploadTokenHashLocked(tokenHash);
+        if (value == null || !"AWAITING".equals(value.uploadState) || value.uploadExpiresAt < now || !value.uploader.active)
+            throw ApiException.notFound("Upload link is invalid, expired or already used");
+        value.uploadState = "RECEIVING";
+        value.uploadTokenHash = null;
+        return value.objectKey;
+    }
+
+    public void completeUpload(String key) {
+        var value = object(key);
+        if (!"RECEIVING".equals(value.uploadState)) throw ApiException.conflict("Upload is no longer pending");
+        value.uploadState = null;
+        value.uploadExpiresAt = null;
+    }
+
+    /** A failed grant stays unusable; its object is removed by the cleanup job once the registry row is gone. */
+    public void abandonUpload(String key) {
+        orm.deleteStagedRecord(key);
+        cleanup.deleteAfterCommit(key);
+    }
+
     public void requireStaged(String key) {
         var value = object(key);
         orm.lock(value); orm.refresh(value);
         if (value.resourceType != null || value.purgeLease != null || !value.uploader.id.equals(actors.current().id)) throw ApiException.notFound("Media not found");
+        // Only the uploader gets here, so naming the pending upload reveals nothing to anyone else.
+        if (value.uploadState != null)
+            throw ApiException.conflict("The image for " + key + " has not been uploaded yet; send the file to its uploadUrl first");
     }
     public void attach(String source, String destination, String type, UUID id) {
         requireStaged(source); var value = object(source);

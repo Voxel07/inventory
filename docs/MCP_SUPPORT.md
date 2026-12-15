@@ -72,11 +72,12 @@ This replaces the old individual create/update parameters and MCP-specific catal
 
 | Tool | Arguments | Behavior |
 |---|---|---|
-| `create_item` | `input: ItemInput`, `imageUploads?` | Requires name/category; optional amount initializes the canonical ledger and bulk/serialized stock; optional `maintenanceSchedules[]` create item-wide plans in the same transaction (warehouse access; `operating_hours` needs `tracksRuntime`); `imageUploads` (see below) attaches new images |
+| `request_image_upload` | `files: [{fileName?, contentType}]` | Starts 1–20 item image uploads in one call, all or nothing: one grant per file with `mediaKey`, a single-use `uploadUrl` (PUT, 10 minutes, bound to the caller), `maxBytes` and `expiresAt`; see [item images](#item-images) |
+| `create_item` | `input: ItemInput` | Requires name/category; optional amount initializes the canonical ledger and bulk/serialized stock; optional `maintenanceSchedules[]` create item-wide plans in the same transaction (warehouse access; `operating_hours` needs `tracksRuntime`); `images` lists media keys from `request_image_upload` |
 | `save_items` | `input: ItemBatchInput` | Bulk create/update of 1–100 `{id?, item, assetCodes?}` entries in one transaction (one rate-limit slot); all or nothing, errors carry `details.index` of the failing entry |
 | `get_item_details` | `itemId` | Active, visible item with canonical stock and metadata |
 | `search_items` | Optional `query`, `category`, `limit`, `page` | Name/SKU/category search; exact category filter applied before pagination; page defaults to 0, limit to 20, maximum 100 |
-| `update_item` | `itemId`, `input: ItemInput`, `imageUploads?` | Uses REST metadata update semantics; name/category required; omit `amount` (stock changes need a stock command); a changed `currentOperatingHours` is booked as a runtime correction; omitted `images` keep the current ones, a supplied list replaces them, and `imageUploads` are appended |
+| `update_item` | `itemId`, `input: ItemInput` | Uses REST metadata update semantics; name/category required; omit `amount` (stock changes need a stock command); a changed `currentOperatingHours` is booked as a runtime correction; a supplied `images` list (media keys) replaces the current ones, omitted images are kept |
 | `delete_item` | `itemId` | Retires while preserving history; subsequent active reads return not found |
 | `create_assembly` | `input: AssemblyInput` | Requires name and nonempty `itemQuantities` map of item UUIDs to positive integers |
 | `get_assembly_details` | `assemblyId` | Authorized detail including component projection |
@@ -105,7 +106,15 @@ This replaces the old individual create/update parameters and MCP-specific catal
 | `transition_order` | `orderId`, `status`, `input: TransitionInput` | Shared lifecycle transition; kind-specific permissions and the [order lifecycle](APP_FLOW.md#5-orders-preparation-handover-and-reconciliation) apply |
 | `return_order` | `orderId`, `input: ReturnInput` | Shared reconciliation; missing stays outstanding, write-offs need the inventory admin and a reason, runtime-tracked units need the hours run |
 
-**Item images.** MCP clients cannot use the multipart `POST /api/media`, so `create_item` and `update_item` take optional `imageUploads: [{fileName?, contentBase64}]` (bare base64 or a data URL). Each image is staged like a REST upload (PNG/JPEG/WebP sniffed from the bytes, `inventory.media.max-upload-bytes`, the per-user pending-upload quota), appended to the item's images (at most 8 in total) and attached by the item command; when the command fails, the staged uploads are deleted again. `ItemInput.images` keeps taking existing media keys, as returned in `ItemResponse.images`.
+### Item images
+
+Agents attach images in three steps, so the bytes never enter the model's context:
+
+1. `request_image_upload(files)` returns one grant per file (up to 20 per call): `mediaKey`, `uploadUrl`, `maxBytes` and `expiresAt` (epoch milliseconds, 10 minutes).
+2. The client sends each file as one raw request: `curl --fail-with-body --upload-file photo.jpg "<uploadUrl>"` (`PUT /api/media-uploads/{secret}`). `200` replies with `{mediaKey, contentType, bytes}`; with `--fail-with-body` a rejected upload exits non-zero and prints the error.
+3. `create_item`, `update_item` or `save_items` lists the `mediaKey`s in `input.images`. Attaching a key whose bytes have not arrived yet fails with `409`.
+
+Safeguards: the URL secret is 256 random bits and only its SHA-256 hash is stored. The grant belongs to the account that requested it and is spent by its first upload; a repeat or an expired grant gets `404`, and an account deactivated before the upload cannot complete it. The bytes are sniffed (PNG, JPEG or WebP only), must match the requested `contentType`, and are read with a hard limit of `inventory.media.max-upload-bytes`. Until the bytes are stored, a grant is a staged upload: it counts against `inventory.media.max-staged-per-user`, cannot be attached, and is purged with other abandoned uploads. Attaching still applies the item's rules (8 images, item access). The upload endpoint takes no bearer token, so it is the only `/api` path that is unauthenticated in production and is exempt from tenant scoping. The upload URL starts with the same API base as the frontend: `VITE_API_URL` when it is an absolute URL (a separate API host such as `https://api.example.com`), otherwise `INVENTORY_PUBLIC_URL` (API on the app's origin). The compose files pass `VITE_API_URL` to the backend as well; set it there for installs started otherwise.
 
 Every MCP tool, resource and prompt call draws from the same per-caller rate-limit budget as the REST API (`inventory.api.rate-limit.*`); an exhausted budget fails the call with `429`.
 

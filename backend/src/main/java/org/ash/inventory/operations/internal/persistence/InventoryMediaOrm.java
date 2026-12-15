@@ -31,4 +31,17 @@ public class InventoryMediaOrm extends EntityOrm {
         return entityManager.createQuery("delete from InventoryMediaObject m where m.objectKey = :key and m.resourceType is null")
                 .setParameter("key", key).executeUpdate();
     }
+
+    /** Locks the grant so two concurrent uploads with one secret cannot both spend it. */
+    public InventoryMediaObject byUploadTokenHashLocked(String tokenHash) {
+        return entityManager.createQuery("from InventoryMediaObject m where m.uploadTokenHash = :hash", InventoryMediaObject.class)
+                .setParameter("hash", tokenHash).setLockMode(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+                .getResultStream().findFirst().orElse(null);
+    }
+
+    /** Never-received grants hold no bytes, so the owner's expired ones can go before a new grant is counted. */
+    public void deleteExpiredGrants(org.ash.inventory.operations.internal.model.UserAccount uploader, long now) {
+        entityManager.createQuery("delete from InventoryMediaObject m where m.uploader = :uploader and m.uploadState = 'AWAITING' and m.uploadExpiresAt < :now")
+                .setParameter("uploader", uploader).setParameter("now", now).executeUpdate();
+    }
 }

@@ -20,7 +20,7 @@ final class McpToolScopes {
 
     static {
         read(Area.catalog, "get_item_details", "search_items");
-        write(Area.catalog, "create_item", "save_items", "update_item", "delete_item");
+        write(Area.catalog, "create_item", "save_items", "update_item", "delete_item", "request_image_upload");
         read(Area.assemblies, "get_assembly_details", "list_assemblies");
         write(Area.assemblies, "create_assembly", "update_assembly", "delete_assembly");
         read(Area.stock, "get_inventory_positions", "list_asset_instances", "check_low_stock_items",

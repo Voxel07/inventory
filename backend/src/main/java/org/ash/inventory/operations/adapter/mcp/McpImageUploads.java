@@ -1,94 +1,62 @@
 package org.ash.inventory.operations.adapter.mcp;
 
-import org.ash.inventory.blobs.api.MediaTypes;
-import org.ash.inventory.operations.internal.contract.ApiModels;
-import org.ash.inventory.operations.internal.media.MediaService;
-import org.ash.inventory.platform.api.ApiException;
+import org.ash.inventory.operations.internal.media.MediaUploadGrants;
 
+import io.quarkus.runtime.LaunchMode;
+import io.quarkus.runtime.StartupEvent;
 import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.enterprise.event.Observes;
 import jakarta.inject.Inject;
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.Base64;
-import java.util.List;
-import java.util.function.Function;
-import java.util.function.Supplier;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
+import org.jboss.logging.Logger;
+
+import java.net.URI;
+import java.util.List;
+import java.util.Optional;
 
 /**
- * Inline item images for MCP clients, which cannot call the multipart media endpoint. Uploads are staged exactly like
- * {@code POST /api/media} (outside any transaction, per-user quota) and then attached by the item command itself.
+ * Staged image uploads for MCP clients, which cannot send multipart requests. The agent asks for grants, sends each
+ * file with one HTTP PUT outside the conversation, and then passes the media keys in {@code ItemInput.images}.
  */
 @ApplicationScoped
 class McpImageUploads {
-    private static final int MAX_ITEM_IMAGES = 8;
+    private static final Logger LOG = Logger.getLogger(McpImageUploads.class);
 
-    @Inject MediaService media;
-    @ConfigProperty(name = "inventory.media.max-upload-bytes", defaultValue = "10485760") long maxUploadBytes;
+    @Inject MediaUploadGrants grants;
+    /** The frontend's API base ({@code VITE_API_URL}); absolute when the API has its own host. */
+    @ConfigProperty(name = "inventory.api-url") Optional<String> apiUrl;
+    @ConfigProperty(name = "inventory.public-url", defaultValue = "http://localhost:5173") String publicUrl;
 
-    /**
-     * Appends the uploads to the item's images and saves it. Without explicit {@code images} the item keeps its
-     * current ones. Staged uploads are removed again when the command fails.
-     */
-    <T> T save(List<InventoryMcpDtos.ImageUpload> uploads, ApiModels.ItemInput input,
-            Supplier<List<String>> currentImages, Function<ApiModels.ItemInput, T> command) {
-        if (uploads == null || uploads.isEmpty() || input == null) return command.apply(input);
-        var images = new ArrayList<>(input.images() != null ? input.images() : currentImages.get());
-        if (images.size() + uploads.size() > MAX_ITEM_IMAGES)
-            throw ApiException.badRequest("An item can have at most " + MAX_ITEM_IMAGES + " images");
-        var staged = stage(uploads);
-        images.addAll(staged);
-        try {
-            return command.apply(input.withImages(images));
-        } catch (RuntimeException failure) {
-            discard(staged);
-            throw failure;
-        }
+    List<InventoryMcpDtos.ImageUploadGrantDto> request(List<InventoryMcpDtos.ImageUploadRequest> files) {
+        var requests = files == null ? null : files.stream()
+                .map(file -> file == null ? null : new MediaUploadGrants.Request(file.fileName(), file.contentType())).toList();
+        String origin = apiOrigin();
+        return grants.issueAll(requests).stream().map(grant -> new InventoryMcpDtos.ImageUploadGrantDto(grant.mediaKey(),
+                origin + "/api/media-uploads/" + grant.secret(), "PUT", grant.maxBytes(), grant.expiresAt())).toList();
     }
 
-    private List<String> stage(List<InventoryMcpDtos.ImageUpload> uploads) {
-        var keys = new ArrayList<String>();
-        try {
-            for (int index = 0; index < uploads.size(); index++) keys.add(stage("imageUploads[" + index + "]: ", uploads.get(index)));
-            return keys;
-        } catch (RuntimeException failure) {
-            discard(keys);
-            throw failure;
-        }
+    /** Same resolution as the frontend: an absolute API URL wins, a relative or missing one means the app's own origin. */
+    String apiOrigin() {
+        String api = apiUrl.map(String::strip).orElse("");
+        String base = api.startsWith("https://") || api.startsWith("http://") ? api : publicUrl;
+        return base.replaceAll("/+$", "");
     }
 
-    private String stage(String field, InventoryMcpDtos.ImageUpload upload) {
-        String encoded = upload == null || upload.contentBase64() == null ? "" : upload.contentBase64().strip();
-        // Accept data URLs as well as bare base64; the declared type is ignored either way.
-        if (encoded.startsWith("data:")) encoded = encoded.substring(encoded.indexOf(',') + 1);
-        encoded = encoded.replaceAll("\\s", "");
-        if (encoded.isEmpty()) throw ApiException.badRequest(field + "contentBase64 is required");
-        if ((long) encoded.length() / 4 * 3 > maxUploadBytes + 2) throw new ApiException(413, field + "The file is too large");
-        byte[] bytes;
-        try { bytes = Base64.getDecoder().decode(encoded); }
-        catch (IllegalArgumentException invalid) { throw ApiException.badRequest(field + "contentBase64 is not valid base64"); }
-        if (bytes.length > maxUploadBytes) throw new ApiException(413, field + "The file is too large");
-        String contentType = MediaTypes.sniff(bytes);
-        if (!MediaTypes.isImage(contentType))
-            throw new ApiException(415, field + "Only WebP, PNG and JPEG images can be attached to items");
-        Path file = null;
-        try {
-            file = Files.createTempFile("mcp-image-", MediaTypes.EXTENSIONS.get(contentType));
-            Files.write(file, bytes);
-            return media.upload(MediaTypes.fileName(upload.fileName(), contentType), contentType, file).key();
-        } catch (IOException failure) {
-            throw new ApiException(500, field + "Could not stage the image");
-        } finally {
-            if (file != null) try { Files.deleteIfExists(file); } catch (IOException ignored) { /* temp dir cleanup */ }
-        }
+    /** Agents run elsewhere: an upload URL on localhost cannot be reached, which is a production misconfiguration. */
+    void checkUploadOrigin(@Observes StartupEvent ignored) {
+        if (LaunchMode.current() != LaunchMode.NORMAL) return;
+        String origin = apiOrigin();
+        if (local(origin))
+            LOG.warnf("MCP image upload URLs start with %s, which agents cannot reach. Set VITE_API_URL to the API's public URL "
+                    + "(or INVENTORY_PUBLIC_URL when the API shares the app's origin).", origin);
     }
 
-    /** Best effort: whatever stays behind is removed by the staged-upload purge. */
-    private void discard(List<String> keys) {
-        for (var key : keys) {
-            try { media.deleteStaged(key); } catch (RuntimeException ignored) { /* purge job */ }
+    private static boolean local(String url) {
+        try {
+            String host = URI.create(url.trim()).getHost();
+            return host == null || host.equals("localhost") || host.equals("127.0.0.1") || host.equals("[::1]") || host.endsWith(".localhost");
+        } catch (IllegalArgumentException invalid) {
+            return true;
         }
     }
 }
