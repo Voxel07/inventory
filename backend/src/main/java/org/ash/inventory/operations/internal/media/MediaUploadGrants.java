@@ -37,11 +37,12 @@ public class MediaUploadGrants {
     private static final Logger LOG = Logger.getLogger(MediaUploadGrants.class);
     public static final Duration TTL = Duration.ofMinutes(10);
     public static final List<String> CONTENT_TYPES = List.of("image/png", "image/jpeg", "image/webp");
-    private static final SecureRandom RANDOM = new SecureRandom();
     private static final int SECRET_BYTES = 32;
     /** Unpadded base64url encoding of {@link #SECRET_BYTES}. */
     private static final int SECRET_LENGTH = 43;
 
+    /** An instance field, not static: a native image would otherwise freeze a build-time seed into the binary. */
+    private final SecureRandom secureRandom = new SecureRandom();
     @Inject BlobStore blobs;
     @Inject InventoryMediaService registry;
     @ConfigProperty(name = "inventory.media.max-upload-bytes", defaultValue = "10485760") long maxUploadBytes;
@@ -76,7 +77,7 @@ public class MediaUploadGrants {
         // The key carries the declared type's extension, so the received bytes can be checked against it.
         String key = blobs.allocateKey(MediaTypes.fileName(fileName, contentType));
         byte[] random = new byte[SECRET_BYTES];
-        RANDOM.nextBytes(random);
+        secureRandom.nextBytes(random);
         String secret = Base64.getUrlEncoder().withoutPadding().encodeToString(random);
         long expiresAt = System.currentTimeMillis() + TTL.toMillis();
         registry.requestUpload(key, hash(secret), expiresAt);
