@@ -20,5 +20,7 @@ public class ApiExceptionMapper implements ExceptionMapper<ApiException> {
                 .build();
     }
 
+    /** Only exception mappers return it, so the REST build steps never register it: without this, native images answer 500. */
+    @io.quarkus.runtime.annotations.RegisterForReflection
     public record ProblemDetails(String type, String title, int status, String detail, String error, Map<String, Object> details) {}
 }
