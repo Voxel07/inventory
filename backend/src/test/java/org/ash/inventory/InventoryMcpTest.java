@@ -187,7 +187,7 @@ class InventoryMcpTest {
 
     @Test
     void itemCommandsUseLedgerAssetsRealActorAndOutbox() {
-        var created = tools.create_item(itemInput("MCP NVG " + UUID.randomUUID(), 4, "serialized"));
+        var created = tools.create_item(itemInput("MCP NVG " + UUID.randomUUID(), 4, "serialized"), null);
         assertEquals(4, created.stock().onHand());
         assertEquals(4, created.stock().available());
         assertEquals(4, tools.list_asset_instances(created.id(), null, null, null).size());
@@ -206,7 +206,7 @@ class InventoryMcpTest {
         assertTrue(tools.search_items(created.name(), "Optics", 10, 0).stream().anyMatch(i -> i.id().equals(created.id())));
         var updated = tools.update_item(created.id(), mapper.convertValue(Map.of("name", created.name() + " updated",
                 "category", "Optics", "trackingMode", "serialized", "storageLocation", location.id.toString()),
-                ApiModels.ItemInput.class));
+                ApiModels.ItemInput.class), null);
         assertEquals(created.name() + " updated", updated.name());
         assertTrue(tools.delete_item(created.id()).success());
         assertTrue(assertThrows(ToolCallException.class, () -> tools.get_item_details(created.id())).getMessage().startsWith("404:"));
@@ -216,7 +216,7 @@ class InventoryMcpTest {
     void unlocatedBulkCreationDoesNotPersistAnInvalidPosition() {
         var input = mapper.convertValue(Map.of("name", "MCP unlocated " + UUID.randomUUID(),
                 "category", "Consumables", "amount", 3), ApiModels.ItemInput.class);
-        var created = tools.create_item(input);
+        var created = tools.create_item(input, null);
         assertEquals(3, created.stock().onHand());
         assertTrue(tools.get_inventory_positions(created.id()).isEmpty());
     }
@@ -245,11 +245,11 @@ class InventoryMcpTest {
 
     @Test
     void invalidCommandsRollbackInsteadOfSilentlyCoercingQuantities() {
-        assertTrue(assertThrows(ToolCallException.class, () -> tools.create_item(itemInput("Negative", -1, "bulk")))
+        assertTrue(assertThrows(ToolCallException.class, () -> tools.create_item(itemInput("Negative", -1, "bulk"), null))
                 .getMessage().startsWith("400:"));
         assertThrows(ToolCallException.class, () -> tools.create_assembly(new ApiModels.AssemblyInput("Invalid kit", null, null, null,
                 null, List.of(), Map.of(bulk.id, 0), null, false, null)));
-        assertThrows(ToolCallException.class, () -> tools.update_item(bulk.id, itemInput(bulk.name, 11, "bulk")));
+        assertThrows(ToolCallException.class, () -> tools.update_item(bulk.id, itemInput(bulk.name, 11, "bulk"), null));
         assertEquals(10, tools.get_item_details(bulk.id).stock().onHand());
         assertThrows(ToolCallException.class, () -> tools.check_low_stock_items(-1, null, null));
     }

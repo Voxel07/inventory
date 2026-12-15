@@ -72,11 +72,11 @@ This replaces the old individual create/update parameters and MCP-specific catal
 
 | Tool | Arguments | Behavior |
 |---|---|---|
-| `create_item` | `input: ItemInput` | Requires name/category; optional amount initializes the canonical ledger and bulk/serialized stock; optional `maintenanceSchedules[]` create item-wide plans in the same transaction (warehouse access; `operating_hours` needs `tracksRuntime`) |
+| `create_item` | `input: ItemInput`, `imageUploads?` | Requires name/category; optional amount initializes the canonical ledger and bulk/serialized stock; optional `maintenanceSchedules[]` create item-wide plans in the same transaction (warehouse access; `operating_hours` needs `tracksRuntime`); `imageUploads` (see below) attaches new images |
 | `save_items` | `input: ItemBatchInput` | Bulk create/update of 1–100 `{id?, item, assetCodes?}` entries in one transaction (one rate-limit slot); all or nothing, errors carry `details.index` of the failing entry |
 | `get_item_details` | `itemId` | Active, visible item with canonical stock and metadata |
 | `search_items` | Optional `query`, `category`, `limit`, `page` | Name/SKU/category search; exact category filter applied before pagination; page defaults to 0, limit to 20, maximum 100 |
-| `update_item` | `itemId`, `input: ItemInput` | Uses REST metadata update semantics; name/category required; omit `amount` (stock changes need a stock command); a changed `currentOperatingHours` is booked as a runtime correction |
+| `update_item` | `itemId`, `input: ItemInput`, `imageUploads?` | Uses REST metadata update semantics; name/category required; omit `amount` (stock changes need a stock command); a changed `currentOperatingHours` is booked as a runtime correction; omitted `images` keep the current ones, a supplied list replaces them, and `imageUploads` are appended |
 | `delete_item` | `itemId` | Retires while preserving history; subsequent active reads return not found |
 | `create_assembly` | `input: AssemblyInput` | Requires name and nonempty `itemQuantities` map of item UUIDs to positive integers |
 | `get_assembly_details` | `assemblyId` | Authorized detail including component projection |
@@ -104,6 +104,8 @@ This replaces the old individual create/update parameters and MCP-specific catal
 | `prepare_order` | `orderId`, `input: PreparationInput` | Shared preparation for both kinds; warehouse crew or higher |
 | `transition_order` | `orderId`, `status`, `input: TransitionInput` | Shared lifecycle transition; kind-specific permissions and the [order lifecycle](APP_FLOW.md#5-orders-preparation-handover-and-reconciliation) apply |
 | `return_order` | `orderId`, `input: ReturnInput` | Shared reconciliation; missing stays outstanding, write-offs need the inventory admin and a reason, runtime-tracked units need the hours run |
+
+**Item images.** MCP clients cannot use the multipart `POST /api/media`, so `create_item` and `update_item` take optional `imageUploads: [{fileName?, contentBase64}]` (bare base64 or a data URL). Each image is staged like a REST upload (PNG/JPEG/WebP sniffed from the bytes, `inventory.media.max-upload-bytes`, the per-user pending-upload quota), appended to the item's images (at most 8 in total) and attached by the item command; when the command fails, the staged uploads are deleted again. `ItemInput.images` keeps taking existing media keys, as returned in `ItemResponse.images`.
 
 Every MCP tool, resource and prompt call draws from the same per-caller rate-limit budget as the REST API (`inventory.api.rate-limit.*`); an exhausted budget fails the call with `429`.
 

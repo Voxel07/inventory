@@ -35,7 +35,16 @@ public final class ApiModels {
             @InputText(max = 200) String assetCodePrefix, @Min(1) Integer assetStartNumber,
             @Size(max = 20) List<@NotNull @Valid ItemScheduleInput> maintenanceSchedules,
             @InputText(max = 32) String unit, @Min(0) @jakarta.validation.constraints.Max(2) Integer quantityDecimals,
-            @jakarta.validation.constraints.DecimalMin("0.001") @jakarta.validation.constraints.Digits(integer = 9, fraction = 3) BigDecimal unitCapacity) {}
+            @jakarta.validation.constraints.DecimalMin("0.001") @jakarta.validation.constraints.Digits(integer = 9, fraction = 3) BigDecimal unitCapacity) {
+
+        public ItemInput withImages(List<String> replacement) {
+            return new ItemInput(sku, name, description, category, subcategory, supplier, purchaseUrl, eventTypes, amount, minStock,
+                    value, storageLocation, positionDetails, hint, containerSize, currentOperatingHours, replacement,
+                    trackingMode, inventoryRole, returnLocation, fuelConsumptionLitersPer100Km, batteryReplacementDue, bestBeforeDate,
+                    privateResource, publicUse, tracksRuntime, assetCodePrefix, assetStartNumber, maintenanceSchedules,
+                    unit, quantityDecimals, unitCapacity);
+        }
+    }
 
     /** Creation only: an item-wide maintenance plan created together with the item. */
     public record ItemScheduleInput(@NotNull DomainEnums.MaintenanceType maintenanceType,

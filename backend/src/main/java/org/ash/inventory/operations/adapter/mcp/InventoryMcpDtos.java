@@ -26,4 +26,7 @@ public final class InventoryMcpDtos {
             String name, String issue, String status, Long dueDate) {}
 
     public record DeleteResultDto(boolean success, String entityType, UUID id, String message) {}
+
+    /** An image sent inline with an item command; the type is sniffed from the bytes, never taken from the name. */
+    public record ImageUpload(String fileName, String contentBase64) {}
 }

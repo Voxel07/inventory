@@ -57,6 +57,7 @@ public class InventoryMcpTools {
     }
 
     @Inject McpInventoryService service;
+    @Inject McpImageUploads images;
     @Inject InventoryTelemetry telemetry;
 
     @Blocking @Tool(description = "Read either kind of order, with the same scoped detail projection as REST")
@@ -93,11 +94,15 @@ public class InventoryMcpTools {
         return call("return_order", () -> service.returnOrder(orderId, input));
     }
 
+    private static final String IMAGE_UPLOADS = "Optional images to upload and attach: [{fileName?, contentBase64}], base64 or a data URL of a PNG, JPEG or WebP image "
+            + "(type is detected from the bytes; each at most the media upload limit, 10 MiB by default). They are appended after input.images; an item holds at most 8 images.";
+
     @Blocking
-    @Tool(description = "Create an item using the REST ItemInput contract. Warehouse staff may create organization items; other inventory creators add privately owned items. The creator becomes responsible. Initial stock uses canonical ledger and asset/position rules.")
+    @Tool(description = "Create an item using the REST ItemInput contract. Warehouse staff may create organization items; other inventory creators add privately owned items. The creator becomes responsible. Initial stock uses canonical ledger and asset/position rules. Attach images with imageUploads.")
     public ApiResponses.ItemResponse create_item(
-            @ToolArg(description = "ItemInput: all dates use epoch milliseconds; name/category required; privateResource selects private ownership; publicUse makes a privately owned item available for faction/general orders without commitments. Value is decimal currency, locations are UUIDs; optional amount initializes stock; serialized items use assetCodePrefix + assetStartNumber (default SKU- and 1, zero-padded to 3 digits); optional maintenanceSchedules[] create item-wide plans (date plans need nextDueAt, operating_hours/usage_count plans need nextDueValue; operating_hours requires tracksRuntime)", required = true) ApiModels.ItemInput input) {
-        return call("create_item", () -> service.createItem(input));
+            @ToolArg(description = "ItemInput: all dates use epoch milliseconds; name/category required; privateResource selects private ownership; publicUse makes a privately owned item available for faction/general orders without commitments. Value is decimal currency, locations are UUIDs; optional amount initializes stock; serialized items use assetCodePrefix + assetStartNumber (default SKU- and 1, zero-padded to 3 digits); optional maintenanceSchedules[] create item-wide plans (date plans need nextDueAt, operating_hours/usage_count plans need nextDueValue; operating_hours requires tracksRuntime); images lists existing media keys", required = true) ApiModels.ItemInput input,
+            @ToolArg(description = IMAGE_UPLOADS, required = false) List<InventoryMcpDtos.ImageUpload> imageUploads) {
+        return call("create_item", () -> images.save(imageUploads, input, List::of, service::createItem));
     }
 
     @Blocking
@@ -125,11 +130,14 @@ public class InventoryMcpTools {
     }
 
     @Blocking
-    @Tool(description = "Replace item metadata using the REST ItemInput contract. Requires warehouse access for organization items or edit rights for private items. Name/category are required; private ownership stays unchanged. Owner/admin may change publicUse. Omit amount: book stock changes with record_stock_movement.")
+    @Tool(description = "Replace item metadata using the REST ItemInput contract. Requires warehouse access for organization items or edit rights for private items. Name/category are required; private ownership stays unchanged. Owner/admin may change publicUse. Omit amount: book stock changes with record_stock_movement. "
+            + "Omitted images keep the current ones; a supplied images list (media keys from get_item_details) replaces them. imageUploads are appended to either.")
     public ApiResponses.ItemResponse update_item(
             @ToolArg(description = "Item UUID", required = true) UUID itemId,
-            @ToolArg(description = "Complete ItemInput metadata, with REST update semantics", required = true) ApiModels.ItemInput input) {
-        return call("update_item", () -> service.updateItem(itemId, input));
+            @ToolArg(description = "Complete ItemInput metadata, with REST update semantics", required = true) ApiModels.ItemInput input,
+            @ToolArg(description = IMAGE_UPLOADS, required = false) List<InventoryMcpDtos.ImageUpload> imageUploads) {
+        return call("update_item", () -> images.save(imageUploads, input, () -> service.item(itemId).images(),
+                staged -> service.updateItem(itemId, staged)));
     }
 
     @Blocking
